@@ -23,6 +23,7 @@ import {
   getSmsDriver,
   meliAccountInfo,
   meliDeliveryStatus,
+  smsIrAccountInfo,
   smsRecipient,
 } from "../src/lib/notifications/sms";
 
@@ -123,7 +124,12 @@ async function main() {
     );
   }
 
-  if (provider === "melipayamak" || provider === "meli") {
+  if (provider === "smsir" || provider === "sms.ir") {
+    show("SMSIR_API_KEY", process.env.SMSIR_API_KEY, true);
+    show("SMSIR_LINE_NUMBER", process.env.SMSIR_LINE_NUMBER);
+    show("SMSIR_OTP_TEMPLATE_ID", process.env.SMSIR_OTP_TEMPLATE_ID);
+    show("SMSIR_OTP_PARAM_NAME", process.env.SMSIR_OTP_PARAM_NAME || "CODE");
+  } else if (provider === "melipayamak" || provider === "meli") {
     show("MELIPAYAMAK_USERNAME", process.env.MELIPAYAMAK_USERNAME);
     show("MELIPAYAMAK_PASSWORD", process.env.MELIPAYAMAK_PASSWORD, true);
     show("MELIPAYAMAK_SENDER", process.env.MELIPAYAMAK_SENDER);
@@ -153,6 +159,30 @@ async function main() {
         "   یعنی تنظیمات ناقص است و هیچ پیامکی ارسال نمی‌شود — سایت هم\n" +
         "   هیچ خطایی نشان نمی‌دهد. خط‌های ❌ بالا را پر کن.",
     );
+  }
+
+  if (driver.name === "smsir") {
+    console.log("\n💳 وضعیت حساب sms.ir");
+    const info = await smsIrAccountInfo();
+    if (info.error) {
+      console.log(`  ❌ خوانده نشد: ${info.error}`);
+    } else {
+      console.log(`  اعتبار:                    ${info.credit ?? "نامشخص"}`);
+      if (info.lines?.length) {
+        console.log(`  خطوط این حساب:             ${info.lines.join("، ")}`);
+        const line = process.env.SMSIR_LINE_NUMBER ?? "";
+        // شماره‌ی خطی که در .env است باید واقعاً مال این حساب باشد،
+        // وگرنه ارسال رد می‌شود و علتش از متن خطا معلوم نیست
+        if (line && !info.lines.includes(line)) {
+          console.log(
+            `\n  ⚠️  «${line}» که در SMSIR_LINE_NUMBER گذاشته‌ای جزو خطوط\n` +
+              "     این حساب نیست. یکی از شماره‌های بالا را بگذار.",
+          );
+        }
+      } else {
+        console.log("  خطوط این حساب:             هیچ خطی برگردانده نشد");
+      }
+    }
   }
 
   // وضعیت حساب: اعتبار و خطوطی که واقعاً مال این حساب‌اند. وقتی ارسال

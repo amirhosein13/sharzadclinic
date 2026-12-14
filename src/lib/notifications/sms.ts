@@ -343,6 +343,144 @@ function deliveryLabel(code: string): string {
   }
 }
 
+// ─── sms.ir ────────────────────────────────────────────────────
+
+/**
+ * REST API نسخه‌ی ۱ سرویس sms.ir.
+ *
+ * مشخصاتش از دو مرجع رسمی گرفته شده، نه از حافظه: فایل Swagger خودِ
+ * سرویس (api.sms.ir/swagger/v1/swagger.json) و سورس SDK رسمی‌شان.
+ *
+ *   POST /v1/send/bulk    { lineNumber, messageText, mobiles[] }
+ *   POST /v1/send/verify  { mobile, templateId, parameters[{name,value}] }
+ *   GET  /v1/credit
+ *   GET  /v1/line
+ *
+ * قالب پاسخ همیشه { status, message, data } است و — برخلاف ملی پیامک
+ * که فقط عدد برمی‌گرداند — خطا را به فارسی خوانا می‌دهد. پس جدول
+ * دستیِ کدهای خطا لازم نیست و همان پیام خودِ سرویس را نشان می‌دهیم:
+ * هر کد تازه‌ای هم که اضافه شود، بدون تغییر کد ما درست توضیح داده
+ * می‌شود.
+ */
+function smsIrDriver(apiKey: string, lineNumber: string, otpTemplateId: string): SmsDriver {
+  const base = "https://api.sms.ir/v1";
+
+  type SmsIrResponse = {
+    status?: number;
+    message?: string;
+    data?: { packId?: string; messageIds?: number[]; messageId?: number; cost?: number } | null;
+  };
+
+  async function call(path: string, body: unknown): Promise<SmsResult> {
+    try {
+      const res = await fetch(`${base}${path}`, {
+        method: "POST",
+        headers: {
+          "x-api-key": apiKey,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify(body),
+        cache: "no-store",
+      });
+
+      const data = (await res.json().catch(() => null)) as SmsIrResponse | null;
+
+      if (!data) return { ok: false, error: `پاسخ نامفهوم از sms.ir (خطای ${res.status})` };
+
+      // status === 1 یعنی پذیرفته شد. هر چیز دیگری خطاست و پیام
+      // فارسی خودش را داریم؛ کد را هم می‌آوریم تا در تیکت پشتیبانی
+      // قابل ارجاع باشد.
+      if (res.ok && data.status === 1) {
+        const id = data.data?.messageId ?? data.data?.messageIds?.[0] ?? data.data?.packId;
+        return { ok: true, providerId: id != null ? String(id) : undefined };
+      }
+
+      const reason = data.message?.trim() || `خطای ${res.status}`;
+      return { ok: false, error: `sms.ir: ${reason} (کد ${data.status ?? res.status})` };
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : "ارتباط با sms.ir برقرار نشد",
+      };
+    }
+  }
+
+  return {
+    name: "smsir",
+    otpReady: !!otpTemplateId,
+    async send(to, message) {
+      if (!lineNumber) {
+        return { ok: false, error: "شماره‌ی خط (SMSIR_LINE_NUMBER) تنظیم نشده است." };
+      }
+      return call("/send/bulk", {
+        lineNumber: Number(lineNumber),
+        messageText: message,
+        mobiles: [to],
+      });
+    },
+    async sendOtp(to, code) {
+      if (!otpTemplateId) {
+        return { ok: false, error: "شناسه‌ی الگوی کد ورود (SMSIR_OTP_TEMPLATE_ID) تنظیم نشده است." };
+      }
+      // نام پارامتر باید دقیقاً همان چیزی باشد که در الگوی پنل
+      // تعریف شده. قابل تنظیم است چون هر حساب می‌تواند فرق کند.
+      const name = process.env.SMSIR_OTP_PARAM_NAME || "CODE";
+      return call("/send/verify", {
+        mobile: to,
+        templateId: Number(otpTemplateId),
+        parameters: [{ name, value: code }],
+      });
+    },
+  };
+}
+
+/**
+ * وضعیت حساب sms.ir: اعتبار و خطوط. برای اسکریپت تست، تا وقتی ارسال
+ * رد می‌شود بشود فهمید اعتبار تمام شده یا خط اشتباه است.
+ */
+export async function smsIrAccountInfo(): Promise<{
+  credit?: string;
+  lines?: string[];
+  error?: string;
+}> {
+  const apiKey = process.env.SMSIR_API_KEY;
+  if (!apiKey) return { error: "SMSIR_API_KEY تنظیم نشده" };
+
+  async function get(path: string) {
+    const res = await fetch(`https://api.sms.ir/v1${path}`, {
+      headers: { "x-api-key": apiKey!, Accept: "application/json" },
+      cache: "no-store",
+    });
+    const body = (await res.json().catch(() => null)) as
+      | { status?: number; message?: string; data?: unknown }
+      | null;
+    if (!body) throw new Error(`پاسخ نامفهوم (خطای ${res.status})`);
+    if (body.status !== 1) throw new Error(body.message?.trim() || `خطای ${res.status}`);
+    return body.data;
+  }
+
+  try {
+    const [credit, lines] = await Promise.all([
+      get("/credit").catch((e) => `خوانده نشد: ${e.message}`),
+      get("/line").catch(() => null),
+    ]);
+
+    return {
+      credit: credit != null ? String(credit) : undefined,
+      lines: Array.isArray(lines) ? lines.map(String) : undefined,
+    };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "ارتباط برقرار نشد" };
+  }
+}
+
+/**
+ * فقط برای تست: مسیر موفقیت را بدون کلید واقعی نمی‌شود آزمود، و
+ * همان مسیر بود که در ملی پیامک اشتباه خواندیمش.
+ */
+export const __smsIrDriverForTests = smsIrDriver;
+
 // ─── انتخاب درایور بر اساس تنظیمات ─────────────────────────────
 
 let cached: SmsDriver | null = null;
@@ -351,6 +489,23 @@ export function getSmsDriver(): SmsDriver {
   if (cached) return cached;
 
   const provider = (process.env.SMS_PROVIDER ?? "console").toLowerCase();
+
+  if (provider === "smsir" || provider === "sms.ir") {
+    const apiKey = process.env.SMSIR_API_KEY;
+    if (!apiKey) {
+      console.warn(
+        "⚠️ SMS_PROVIDER=smsir است اما SMSIR_API_KEY تنظیم نشده — به حالت کنسول برمی‌گردیم.",
+      );
+      cached = consoleDriver;
+      return cached;
+    }
+    cached = smsIrDriver(
+      apiKey,
+      process.env.SMSIR_LINE_NUMBER ?? "",
+      process.env.SMSIR_OTP_TEMPLATE_ID ?? "",
+    );
+    return cached;
+  }
 
   if (provider === "melipayamak" || provider === "meli") {
     const username = process.env.MELIPAYAMAK_USERNAME;

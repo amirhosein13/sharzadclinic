@@ -57,6 +57,7 @@ import { buildCashDay, closeCashDay, recentCloses, unclosedDays } from "../src/l
 import { cleanAmount, cleanDate, cleanPhone, normalizeName } from "./legacy-clean";
 import { tidyRichText } from "../src/lib/rich-text";
 import { getSmsDriver, meliErrorMessage } from "../src/lib/notifications/sms";
+import { __smsIrDriverForTests } from "../src/lib/notifications/sms";
 import { dayKey, daysLate, dutyMatchesDay, ensureTasksForDay, retireStaleTasks } from "../src/lib/duties";
 import { PUBLIC_UPLOAD_DIR, PUBLIC_URL_PREFIX, saveUpload, uploadDirStatus } from "../src/lib/upload";
 import { notifyOtp } from "../src/lib/notifications";
@@ -2517,6 +2518,72 @@ async function main() {
   } else {
     await prisma.setting.delete({ where: { key: "smsEnabled" } }).catch(() => undefined);
   }
+
+  // ─── درایور sms.ir ───────────────────────────────────────────
+  //
+  // مسیر خطا را روی API واقعی آزمودیم (کلید نامعتبر → پیام فارسی).
+  // چیزی که بدون کلید واقعی آزمودنی نیست مسیر *موفقیت* است، و دقیقاً
+  // همان‌جا بود که در ملی پیامک اشتباه کردیم: «درخواست پردازش شد» را
+  // با «پیامک رفت» یکی گرفتیم. پس اینجا پاسخ را شبیه‌سازی می‌کنیم.
+  const realFetch = globalThis.fetch;
+  const seen: { url: string; body: unknown } = { url: "", body: null };
+
+  function fakeSmsIr(payload: unknown, httpStatus = 200) {
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      seen.url = String(url);
+      seen.body = JSON.parse(String(init?.body ?? "null"));
+      return new Response(JSON.stringify(payload), {
+        status: httpStatus,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof globalThis.fetch;
+  }
+
+  const smsIr = __smsIrDriverForTests("key", "30007", "99");
+
+  fakeSmsIr({ status: 1, message: "موفق", data: { packId: "p1", messageIds: [12345], cost: 1 } });
+  const sent = await smsIr.send("09123456789", "سلام");
+  check("sms.ir: ارسال موفق شناسه می‌دهد", sent.ok && sent.providerId === "12345");
+  check(
+    "sms.ir: بدنه‌ی ارسال همان چیزی است که سرویس می‌خواهد",
+    seen.url === "https://api.sms.ir/v1/send/bulk" &&
+      JSON.stringify(seen.body) ===
+        JSON.stringify({ lineNumber: 30007, messageText: "سلام", mobiles: ["09123456789"] }),
+  );
+
+  fakeSmsIr({ status: 1, message: "موفق", data: { messageId: 777, cost: 1 } });
+  const otp = await smsIr.sendOtp("09123456789", "54321");
+  check("sms.ir: کد ورود شناسه می‌دهد", otp.ok && otp.providerId === "777");
+  check(
+    "sms.ir: بدنه‌ی کد ورود درست است",
+    seen.url === "https://api.sms.ir/v1/send/verify" &&
+      JSON.stringify(seen.body) ===
+        JSON.stringify({
+          mobile: "09123456789",
+          templateId: 99,
+          parameters: [{ name: "CODE", value: "54321" }],
+        }),
+  );
+
+  // وضعیتِ غیر از ۱ یعنی نرفت — حتی اگر HTTP دویست باشد. این همان
+  // تله‌ی ملی پیامک است.
+  fakeSmsIr({ status: 20, message: "اعتبار کافی نیست", data: null });
+  const broke = await smsIr.send("09123456789", "سلام");
+  check(
+    "sms.ir: وضعیتِ غیرموفق با HTTP ۲۰۰ هم شکست حساب می‌شود",
+    !broke.ok && (broke.error ?? "").includes("اعتبار کافی نیست"),
+  );
+
+  // بدون شماره‌ی خط اصلاً نباید به شبکه برود
+  let touched = false;
+  globalThis.fetch = (async () => {
+    touched = true;
+    return new Response("{}");
+  }) as typeof globalThis.fetch;
+  const noLine = await __smsIrDriverForTests("key", "", "99").send("09123456789", "x");
+  check("sms.ir: بدون شماره‌ی خط، قبل از تماس با سرویس می‌ایستد", !noLine.ok && !touched);
+
+  globalThis.fetch = realFetch;
 
   await pruneBackups(14);
   const afterPrune = await listBackups();

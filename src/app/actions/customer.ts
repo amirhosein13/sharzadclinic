@@ -32,11 +32,9 @@ export async function requestOtp(_prev: OtpState, formData: FormData): Promise<O
 
   const exists = await prisma.customer.findFirst({ where: { phone }, select: { id: true } });
 
-  let simulated = false;
   let delivered = true;
   if (exists && result.code) {
     const sent = await notifyOtp(phone, result.code).catch(() => ({ ok: false, simulated: false }));
-    simulated = !!sent.simulated;
     delivered = sent.ok && !sent.simulated;
   }
 

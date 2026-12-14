@@ -44,9 +44,14 @@ export async function buildHealth(): Promise<HealthReport> {
   /* ── پیامک ─────────────────────────────────────────────── */
   const provider = (process.env.SMS_PROVIDER ?? "console").toLowerCase();
   const isMeli = provider === "melipayamak" || provider === "meli";
-  const smsReady = isMeli
-    ? !!process.env.MELIPAYAMAK_USERNAME && !!process.env.MELIPAYAMAK_PASSWORD
-    : provider === "kavenegar" && !!process.env.KAVENEGAR_API_KEY;
+  const isSmsIr = provider === "smsir" || provider === "sms.ir";
+  const smsReady = isSmsIr
+    ? !!process.env.SMSIR_API_KEY && !!process.env.SMSIR_LINE_NUMBER
+    : isMeli
+      ? !!process.env.MELIPAYAMAK_USERNAME && !!process.env.MELIPAYAMAK_PASSWORD
+      : provider === "kavenegar" && !!process.env.KAVENEGAR_API_KEY;
+
+  const providerLabel = isSmsIr ? "sms.ir" : isMeli ? "ملی پیامک" : "کاوه‌نگار";
 
   // خاموشیِ عمدی با خرابی فرق دارد: اولی تصمیم مدیر است و نباید
   // قرمز شود، وگرنه صفحه‌ی سلامت همیشه قرمز می‌ماند و کسی دیگر
@@ -70,8 +75,10 @@ export async function buildHealth(): Promise<HealthReport> {
           title: "پنل پیامک",
           level: smsReady ? "ok" : "bad",
           detail: smsReady
-            ? `${isMeli ? "ملی پیامک" : "کاوه‌نگار"} وصل است`
-            : `حالت «${provider}» — پیامک واقعی ارسال نمی‌شود`,
+            ? `${providerLabel} وصل است`
+            : isSmsIr
+              ? "کلید یا شماره‌ی خط sms.ir تنظیم نشده"
+              : `حالت «${provider}» — پیامک واقعی ارسال نمی‌شود`,
           impact: smsReady
             ? undefined
             : "مشتری نمی‌تواند وارد حسابش شود، یادآوری نوبت نمی‌رود و نظرسنجی و هدیه‌ها ارسال نمی‌شوند.",
