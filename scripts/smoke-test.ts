@@ -58,6 +58,7 @@ import { cleanAmount, cleanDate, cleanPhone, normalizeName } from "./legacy-clea
 import { tidyRichText } from "../src/lib/rich-text";
 import { getSmsDriver, meliErrorMessage } from "../src/lib/notifications/sms";
 import { __smsIrDriverForTests, withSuffix } from "../src/lib/notifications/sms";
+import { issueOtp, registerVerifiedCustomer, verifyOtp } from "../src/lib/customer-auth";
 import { dayKey, daysLate, dutyMatchesDay, ensureTasksForDay, retireStaleTasks } from "../src/lib/duties";
 import { PUBLIC_UPLOAD_DIR, PUBLIC_URL_PREFIX, saveUpload, uploadDirStatus } from "../src/lib/upload";
 import { notifyOtp } from "../src/lib/notifications";
@@ -2610,6 +2611,52 @@ async function main() {
   );
 
   globalThis.fetch = realFetch;
+
+  // ─── ثبت‌نام با کد پیامکی ───────────────────────────────────
+  //
+  // تا امروز فقط مشتریِ *موجود* می‌توانست وارد شود و شماره‌ی تازه به
+  // بن‌بست می‌خورد. حالا هر شماره‌ای کد می‌گیرد و بعد از تأیید، نامش
+  // را می‌پرسیم و پرونده می‌سازیم.
+  const newPhone = "09120000911";
+  await prisma.otpCode.deleteMany({ where: { phone: newPhone } });
+  await prisma.customer.deleteMany({ where: { phone: newPhone } });
+
+  const otpIssued = await issueOtp(newPhone);
+  check("کد برای شماره‌ی تازه هم صادر می‌شود", otpIssued.ok && !!otpIssued.code);
+
+  const verified = await verifyOtp(newPhone, otpIssued.code!);
+  const isSignup = verified.ok && "signup" in verified;
+  check("شماره‌ی بی‌پرونده به مرحله‌ی ثبت‌نام می‌رود، نه خطا", isSignup);
+
+  if (verified.ok && "signup" in verified) {
+    // بلیتِ «choose» نباید برای ثبت‌نام کار کند و برعکس — وگرنه کسی
+    // که فقط به مرحله‌ی انتخاب پرونده رسیده، می‌توانست پرونده بسازد
+    const wrongKind = await registerVerifiedCustomer("not-a-real-ticket", "الف", "ب");
+    check("بلیت نامعتبر پرونده نمی‌سازد", !wrongKind.ok);
+
+    const made = await registerVerifiedCustomer(verified.ticket, "زهرا", "تستی");
+    check(
+      "با بلیت درست، پرونده ساخته می‌شود و وارد می‌شود",
+      made.ok && "customer" in made && made.customer.name.includes("زهرا"),
+    );
+
+    // دوبار زدن دکمه نباید دو پرونده بسازد
+    const again = await registerVerifiedCustomer(verified.ticket, "زهرا", "تستی");
+    const count = await prisma.customer.count({ where: { phone: newPhone } });
+    check("ثبت‌نام دوباره پرونده‌ی تکراری نمی‌سازد", again.ok && count === 1);
+  }
+
+  // مشتریِ موجود باید مثل قبل وارد شود
+  await prisma.otpCode.deleteMany({ where: { phone: newPhone } });
+  const second = await issueOtp(newPhone);
+  const asExisting = await verifyOtp(newPhone, second.code!);
+  check(
+    "مشتریِ موجود مستقیم وارد می‌شود",
+    asExisting.ok && "customer" in asExisting,
+  );
+
+  await prisma.otpCode.deleteMany({ where: { phone: newPhone } });
+  await prisma.customer.deleteMany({ where: { phone: newPhone } });
 
   await pruneBackups(14);
   const afterPrune = await listBackups();

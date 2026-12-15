@@ -4,7 +4,7 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { ArrowRight, KeyRound, Loader2, Smartphone, TriangleAlert, UserRound } from "lucide-react";
 import {
-  chooseCustomerFile, confirmOtp, requestOtp, type OtpState,
+  chooseCustomerFile, completeSignup, confirmOtp, requestOtp, type OtpState,
 } from "@/app/actions/customer";
 import { Field, Input } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
@@ -15,12 +15,14 @@ const INITIAL: OtpState = { step: "phone" };
 export function OtpLogin() {
   const [state, action] = useActionState<OtpState, FormData>(async (prev, formData) => {
     if (formData.get("customerId") !== null) return chooseCustomerFile(prev, formData);
+    if (formData.get("firstName") !== null) return completeSignup(prev, formData);
     if (formData.get("code") !== null) return confirmOtp(prev, formData);
     return requestOtp(prev, formData);
   }, INITIAL);
 
   if (state.step === "phone") return <PhoneStep action={action} message={state.message} />;
   if (state.step === "choose") return <ChooseStep action={action} state={state} />;
+  if (state.step === "signup") return <SignupStep action={action} state={state} />;
   return <CodeStep action={action} state={state} />;
 }
 
@@ -197,6 +199,54 @@ function CodeStep({
           <ArrowRight className="size-3.5" />
         </a>
       </div>
+    </form>
+  );
+}
+
+/**
+ * شماره تأیید شده ولی پرونده‌ای ندارد. فقط نام می‌خواهیم — نه رمز،
+ * نه ایمیل، نه چیز دیگری. هر فیلد اضافه اینجا یعنی عده‌ای وسط کار
+ * رها می‌کنند.
+ */
+function SignupStep({
+  action,
+  state,
+}: {
+  action: (formData: FormData) => void;
+  state: Extract<OtpState, { step: "signup" }>;
+}) {
+  return (
+    <form action={action} className="space-y-5">
+      <input type="hidden" name="ticket" value={state.ticket} />
+
+      <div className="mx-auto grid size-14 place-items-center rounded-3xl bg-rose-50 text-rose-500 dark:bg-rose-500/10">
+        <UserRound className="size-7" />
+      </div>
+
+      <div className="text-center">
+        <h1 className="text-xl font-bold">خوش آمدید</h1>
+        <p className="mt-2 text-sm leading-7 text-[color:var(--fg-muted)]">
+          شماره‌ی <span dir="ltr">{toFa(state.phone)}</span> تأیید شد. فقط نامتان را بگویید.
+        </p>
+      </div>
+
+      {state.message && <ErrorNote>{state.message}</ErrorNote>}
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="نام" required>
+          <Input name="firstName" autoFocus autoComplete="given-name" />
+        </Field>
+        <Field label="نام خانوادگی" required>
+          <Input name="lastName" autoComplete="family-name" />
+        </Field>
+      </div>
+
+      <SubmitButton label="ورود به حساب" pendingLabel="در حال ساخت حساب..." />
+
+      <p className="text-center text-xs leading-6 text-[color:var(--fg-muted)]">
+        اگر قبلاً در کلینیک پرونده دارید ولی با شماره‌ی دیگری ثبت شده، به کلینیک
+        بگویید تا شماره‌تان را اصلاح کند.
+      </p>
     </form>
   );
 }

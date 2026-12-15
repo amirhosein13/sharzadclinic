@@ -68,6 +68,11 @@ export type OtpVerify =
   | { ok: true; customer: CustomerSession }
   /** چند پرونده روی این شماره هست؛ خودِ فرد باید بگوید کدام است. */
   | { ok: true; choices: CustomerChoice[]; ticket: string }
+  /**
+   * شماره تأیید شد ولی پرونده‌ای ندارد — فقط نامش را می‌خواهیم و
+   * پرونده ساخته می‌شود.
+   */
+  | { ok: true; signup: true; ticket: string }
   | { ok: false; message: string };
 
 /** عمر بلیت انتخاب پرونده. کوتاه است چون فقط برای همان یک کلیک لازم است. */
@@ -79,18 +84,18 @@ const CHOICE_TTL_SECONDS = 5 * 60;
  * بدون این، مرحله‌ی انتخاب پرونده تبدیل می‌شد به دری برای دور زدن کد یکبارمصرف:
  * هر کسی می‌توانست شناسه‌ی یک پرونده را بفرستد و وارد شود.
  */
-async function signChoiceTicket(phone: string): Promise<string> {
-  return new SignJWT({ phone, kind: "choose" })
+async function signChoiceTicket(phone: string, kind = "choose"): Promise<string> {
+  return new SignJWT({ phone, kind })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${CHOICE_TTL_SECONDS}s`)
     .sign(secretKey());
 }
 
-async function readChoiceTicket(ticket: string): Promise<string | null> {
+async function readChoiceTicket(ticket: string, kind = "choose"): Promise<string | null> {
   try {
     const { payload } = await jwtVerify(ticket, secretKey());
-    if (payload.kind !== "choose" || typeof payload.phone !== "string") return null;
+    if (payload.kind !== kind || typeof payload.phone !== "string") return null;
     return payload.phone;
   } catch {
     return null;
@@ -133,11 +138,11 @@ export async function verifyOtp(rawPhone: string, rawCode: string): Promise<OtpV
     orderBy: { createdAt: "asc" },
   });
 
+  // شماره‌ی تازه: پرونده همین حالا ساخته نمی‌شود، فقط بلیت می‌دهیم و
+  // نامش را می‌پرسیم. اگر همین‌جا پرونده می‌ساختیم، هر کسی با زدنِ
+  // شماره‌های تصادفی دیتابیس را پر از پرونده‌ی بی‌نام می‌کرد.
   if (customers.length === 0) {
-    return {
-      ok: false,
-      message: "با این شماره سابقه‌ای در کلینیک ثبت نشده است. ابتدا یک نوبت رزرو کنید.",
-    };
+    return { ok: true, signup: true, ticket: await signChoiceTicket(phone, "signup") };
   }
 
   const allowed = customers.filter((c) => !c.isBlocked);
@@ -168,6 +173,43 @@ function sessionOf(c: { id: string; phone: string; firstName: string; lastName: 
  * مرحله‌ی دوم برای شماره‌های مشترک: پرونده‌ای که کاربر انتخاب کرده.
  * بلیت ثابت می‌کند همین شماره چند لحظه پیش کد را درست زده است.
  */
+/**
+ * پرونده‌ی تازه برای شماره‌ای که کدش را درست زده.
+ *
+ * بلیت «signup» تنها چیزی است که ثابت می‌کند این شماره واقعاً تأیید
+ * شده؛ بدون آن هر کسی می‌توانست با فرستادن یک شماره‌ی دلخواه پرونده
+ * بسازد و واردش شود.
+ *
+ * اگر در این فاصله پرونده‌ای با همین شماره ساخته شده باشد (مثلاً
+ * منشی هم‌زمان ثبتش کرده، یا خودِ فرد در تب دیگری نوبت گرفته)، همان
+ * را برمی‌گردانیم به‌جای ساختن پرونده‌ی تکراری.
+ */
+export async function registerVerifiedCustomer(
+  ticket: string,
+  firstName: string,
+  lastName: string,
+): Promise<OtpVerify> {
+  const phone = await readChoiceTicket(ticket, "signup");
+  if (!phone) return { ok: false, message: "زمان ثبت‌نام تمام شد. دوباره وارد شوید." };
+
+  const existing = await prisma.customer.findFirst({
+    where: { phone },
+    orderBy: { createdAt: "asc" },
+  });
+  if (existing) {
+    if (existing.isBlocked) {
+      return { ok: false, message: "دسترسی این شماره محدود شده است. لطفاً تماس بگیرید." };
+    }
+    return { ok: true, customer: sessionOf(existing) };
+  }
+
+  const customer = await prisma.customer.create({
+    data: { firstName, lastName, phone },
+  });
+
+  return { ok: true, customer: sessionOf(customer) };
+}
+
 export async function claimChosenCustomer(
   ticket: string,
   customerId: string,
