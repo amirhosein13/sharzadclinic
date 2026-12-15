@@ -24,6 +24,7 @@ import {
   meliAccountInfo,
   meliDeliveryStatus,
   smsIrAccountInfo,
+  smsIrMessageStatus,
   smsRecipient,
   withSuffix,
 } from "../src/lib/notifications/sms";
@@ -211,6 +212,35 @@ async function main() {
     }
   }
 
+  if (statusIds.length && driver.name === "smsir") {
+    console.log(`\n📬 وضعیت تحویل ${statusIds.length.toLocaleString("fa-IR")} پیام\n`);
+    const status = await smsIrMessageStatus(statusIds);
+    if (status.error) console.log(`  ❌ ${status.error}`);
+    for (const row of status.rows ?? []) {
+      // سه حالت جداست و قاطی‌کردنشان گمراه می‌کند: رسید / در صف است /
+      // اصلاً نتوانستیم بپرسیم
+      const mark = row.failed ? "❌" : row.deliveredAt ? "✅" : "⏳";
+      const what = row.failed
+        ? "پرس‌وجو نشد"
+        : row.deliveredAt
+          ? `رسیده: ${row.deliveredAt}`
+          : "هنوز تحویل نشده";
+      console.log(
+        `  ${mark} ${row.messageId}` +
+          (row.mobile ? `  →  ${row.mobile}` : "") +
+          `  ${what}` +
+          (row.state ? `  (${row.state})` : ""),
+      );
+    }
+    if (status.raw) console.log(`\n  پاسخ خام:\n  ${status.raw.replace(/\n/g, "\n  ")}`);
+    console.log(
+      "\n   «رسیده» یعنی کار تمام است. «هنوز تحویل نشده» یعنی پیام در صف\n" +
+        "   است — مثلاً خارج از ساعت مجاز ارسال تبلیغاتی. فردا صبح دوباره\n" +
+        "   همین را بزن؛ اگر باز هم تحویل نشده بود، سراغ پشتیبانی برو.\n",
+    );
+    return;
+  }
+
   if (statusIds.length) {
     console.log(`\n📬 وضعیت تحویل ${statusIds.length.toLocaleString("fa-IR")} پیام\n`);
     const status = await meliDeliveryStatus(statusIds);
@@ -239,6 +269,9 @@ async function main() {
       "\n   برای ارسال واقعی:  npm run sms:test -- --to=09123456789" +
         "\n   تست کد ورود:       --otp" +
         "\n   متن دلخواه:        --text=\"سلام\"" +
+        (driver.name === "smsir"
+          ? "\n   وضعیت تحویل:       --status=<شناسه‌ی پیام>   (شناسه را موقع ارسال می‌دهد)"
+          : "") +
         meliOnly +
         "\n",
     );

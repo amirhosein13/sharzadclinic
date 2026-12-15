@@ -506,6 +506,86 @@ export async function smsIrAccountInfo(): Promise<{
  */
 export const __smsIrDriverForTests = smsIrDriver;
 
+/**
+ * وضعیت واقعی یک پیام sms.ir، با شناسه‌ای که موقع ارسال برگشته.
+ *
+ * «پذیرفته شد» و «رسید» دو چیزند — درسی که از ملی پیامک گرفتیم. این
+ * تنها راه فهمیدن فرقشان است.
+ *
+ * ⚠️ معنیِ عددِ deliveryState در مشخصات رسمی sms.ir نیامده، پس از
+ * خودمان معنی‌اش نمی‌کنیم: عدد خام نشان داده می‌شود و تنها چیزی که
+ * تفسیر می‌شود، پر یا خالی بودنِ *تاریخ تحویل* است که جای تردید
+ * ندارد.
+ */
+export async function smsIrMessageStatus(messageIds: string[]): Promise<{
+  rows?: {
+    messageId: string;
+    mobile?: string;
+    deliveredAt?: string;
+    state?: string;
+    cost?: string;
+    /** پرس‌وجو شکست خورد — با «در صف است» یکی نیست */
+    failed?: boolean;
+  }[];
+  raw?: string;
+  error?: string;
+}> {
+  const apiKey = process.env.SMSIR_API_KEY;
+  if (!apiKey) return { error: "SMSIR_API_KEY تنظیم نشده" };
+
+  const stamp = (v: unknown) => {
+    const n = Number(v);
+    // ثانیه‌ی یونیکس است؛ هر چیز کوچک‌تر یعنی قالبش را نمی‌شناسیم
+    if (!Number.isFinite(n) || n < 1_000_000_000) return undefined;
+    return new Date(n * 1000).toLocaleString("fa-IR");
+  };
+
+  const rows: NonNullable<Awaited<ReturnType<typeof smsIrMessageStatus>>["rows"]> = [];
+  const raws: string[] = [];
+
+  for (const id of messageIds) {
+    try {
+      const res = await fetch(`https://api.sms.ir/v1/send/${encodeURIComponent(id)}`, {
+        headers: { "x-api-key": apiKey, Accept: "application/json" },
+        cache: "no-store",
+      });
+      const text = await res.text();
+      raws.push(`${id}: ${text.slice(0, 200)}`);
+
+      const body = JSON.parse(text) as {
+        status?: number;
+        message?: string;
+        data?: Record<string, unknown> | null;
+      };
+      if (body.status !== 1 || !body.data) {
+        rows.push({
+          messageId: id,
+          failed: true,
+          state: body.message?.trim() || `خطای ${res.status}`,
+        });
+        continue;
+      }
+
+      const d = body.data;
+      rows.push({
+        messageId: id,
+        mobile: d.mobile != null ? String(d.mobile) : undefined,
+        deliveredAt: stamp(d.deliveryDateTime),
+        state: d.deliveryState != null ? `کد ${d.deliveryState}` : undefined,
+        cost: d.cost != null ? String(d.cost) : undefined,
+      });
+    } catch (error) {
+      rows.push({
+        messageId: id,
+        failed: true,
+        state: error instanceof Error ? error.message : "ارتباط برقرار نشد",
+      });
+    }
+  }
+
+  return { rows, raw: raws.join("\n") };
+}
+
 // ─── انتخاب درایور بر اساس تنظیمات ─────────────────────────────
 
 let cached: SmsDriver | null = null;
