@@ -362,7 +362,32 @@ function deliveryLabel(code: string): string {
  * هر کد تازه‌ای هم که اضافه شود، بدون تغییر کد ما درست توضیح داده
  * می‌شود.
  */
-function smsIrDriver(apiKey: string, lineNumber: string, otpTemplateId: string): SmsDriver {
+/**
+ * «لغو۱۱» را ته متن می‌گذارد.
+ *
+ * خط‌های تبلیغاتی (سرشماره‌های ۵۰۰۰) طبق الزام رگولاتوری باید راه
+ * لغو را ته پیام داشته باشند. ملی پیامک این را خودش اضافه می‌کرد؛
+ * sms.ir نمی‌کند، پس کار ماست.
+ *
+ * اگر متن از قبل همان را داشته باشد دوباره اضافه نمی‌شود — دو تا
+ * «لغو۱۱» هم زشت است، هم یک پیامکِ ۷۰ کاراکتری را به دو پیامک
+ * می‌برد و دو برابر هزینه می‌گیرد.
+ */
+export function withSuffix(message: string, suffix: string): string {
+  const trimmed = message.trimEnd();
+  if (!suffix) return trimmed;
+  // مقایسه بدون فاصله‌ها، تا «لغو ۱۱» و «لغو۱۱» یکی حساب شوند
+  const bare = (v: string) => v.replace(/[\s\u200c]/g, "");
+  if (bare(trimmed).endsWith(bare(suffix))) return trimmed;
+  return `${trimmed}\n${suffix}`;
+}
+
+function smsIrDriver(
+  apiKey: string,
+  lineNumber: string,
+  otpTemplateId: string,
+  suffix: string,
+): SmsDriver {
   const base = "https://api.sms.ir/v1";
 
   type SmsIrResponse = {
@@ -415,7 +440,7 @@ function smsIrDriver(apiKey: string, lineNumber: string, otpTemplateId: string):
       }
       return call("/send/bulk", {
         lineNumber: Number(lineNumber),
-        messageText: message,
+        messageText: withSuffix(message, suffix),
         mobiles: [to],
       });
     },
@@ -499,10 +524,16 @@ export function getSmsDriver(): SmsDriver {
       cached = consoleDriver;
       return cached;
     }
+    // خط‌های ۵۰۰۰ تبلیغاتی‌اند و «لغو۱۱» ته پیام الزامی است، پس
+    // پیش‌فرض روشن است. روی خط خدماتی لازم نیست: مقدار "-" خاموشش
+    // می‌کند.
+    const rawSuffix = process.env.SMSIR_MESSAGE_SUFFIX;
+    const suffix = rawSuffix === undefined || rawSuffix === "" ? "لغو۱۱" : rawSuffix;
     cached = smsIrDriver(
       apiKey,
       process.env.SMSIR_LINE_NUMBER ?? "",
       process.env.SMSIR_OTP_TEMPLATE_ID ?? "",
+      suffix === "-" ? "" : suffix,
     );
     return cached;
   }

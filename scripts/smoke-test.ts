@@ -57,7 +57,7 @@ import { buildCashDay, closeCashDay, recentCloses, unclosedDays } from "../src/l
 import { cleanAmount, cleanDate, cleanPhone, normalizeName } from "./legacy-clean";
 import { tidyRichText } from "../src/lib/rich-text";
 import { getSmsDriver, meliErrorMessage } from "../src/lib/notifications/sms";
-import { __smsIrDriverForTests } from "../src/lib/notifications/sms";
+import { __smsIrDriverForTests, withSuffix } from "../src/lib/notifications/sms";
 import { dayKey, daysLate, dutyMatchesDay, ensureTasksForDay, retireStaleTasks } from "../src/lib/duties";
 import { PUBLIC_UPLOAD_DIR, PUBLIC_URL_PREFIX, saveUpload, uploadDirStatus } from "../src/lib/upload";
 import { notifyOtp } from "../src/lib/notifications";
@@ -2539,7 +2539,7 @@ async function main() {
     }) as typeof globalThis.fetch;
   }
 
-  const smsIr = __smsIrDriverForTests("key", "30007", "99");
+  const smsIr = __smsIrDriverForTests("key", "30007", "99", "");
 
   fakeSmsIr({ status: 1, message: "موفق", data: { packId: "p1", messageIds: [12345], cost: 1 } });
   const sent = await smsIr.send("09123456789", "سلام");
@@ -2580,8 +2580,34 @@ async function main() {
     touched = true;
     return new Response("{}");
   }) as typeof globalThis.fetch;
-  const noLine = await __smsIrDriverForTests("key", "", "99").send("09123456789", "x");
+  const noLine = await __smsIrDriverForTests("key", "", "99", "").send("09123456789", "x");
   check("sms.ir: بدون شماره‌ی خط، قبل از تماس با سرویس می‌ایستد", !noLine.ok && !touched);
+
+  // ── «لغو۱۱» ته پیام ──
+  //
+  // خط ۵۰۰۰ تبلیغاتی است و این الزام رگولاتوری است. ملی پیامک خودش
+  // اضافه می‌کرد، sms.ir نمی‌کند. دو تا شدنش هم بی‌ضرر نیست: پیامکِ
+  // فارسی ۷۰ کاراکتر است و چند کاراکتر اضافه یعنی دو پیامک و دو
+  // برابر هزینه.
+  check("لغو۱۱ به متن ساده اضافه می‌شود", withSuffix("سلام", "لغو۱۱") === "سلام\nلغو۱۱");
+  check(
+    "اگر از قبل باشد دوباره اضافه نمی‌شود",
+    withSuffix("سلام\nلغو۱۱", "لغو۱۱") === "سلام\nلغو۱۱",
+  );
+  check(
+    "«لغو ۱۱» با فاصله هم تکراری حساب می‌شود",
+    withSuffix("سلام لغو ۱۱", "لغو۱۱") === "سلام لغو ۱۱",
+  );
+  check("روی خط خدماتی چیزی اضافه نمی‌شود", withSuffix("سلام", "") === "سلام");
+
+  const withTail = __smsIrDriverForTests("key", "30007", "99", "لغو۱۱");
+  fakeSmsIr({ status: 1, message: "موفق", data: { messageIds: [1] } });
+  await withTail.send("09123456789", "نوبت شما فردا ساعت ۱۰ است");
+  check(
+    "متنی که واقعاً فرستاده می‌شود لغو۱۱ دارد",
+    typeof (seen.body as { messageText?: string }).messageText === "string" &&
+      (seen.body as { messageText: string }).messageText.endsWith("لغو۱۱"),
+  );
 
   globalThis.fetch = realFetch;
 

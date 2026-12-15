@@ -25,6 +25,7 @@ import {
   meliDeliveryStatus,
   smsIrAccountInfo,
   smsRecipient,
+  withSuffix,
 } from "../src/lib/notifications/sms";
 
 const args = process.argv.slice(2);
@@ -227,12 +228,19 @@ async function main() {
   }
 
   if (!to) {
+    // --probe و --status فقط برای ملی پیامک معنی دارند؛ نشان‌دادنشان
+    // وقتی سرویس دیگری فعال است فقط گمراه می‌کند
+    const meliOnly =
+      driver.name === "melipayamak"
+        ? "\n   کاوش قالب:         --probe   (همه‌ی حالت‌ها را امتحان می‌کند)" +
+          "\n   وضعیت تحویل:       --status=2480262047   (کد پیام از پنل)"
+        : "";
     console.log(
       "\n   برای ارسال واقعی:  npm run sms:test -- --to=09123456789" +
         "\n   تست کد ورود:       --otp" +
         "\n   متن دلخواه:        --text=\"سلام\"" +
-        "\n   کاوش قالب:         --probe   (همه‌ی حالت‌ها را امتحان می‌کند)" +
-        "\n   وضعیت تحویل:       --status=2480262047   (کد پیام از پنل)\n",
+        meliOnly +
+        "\n",
     );
     return;
   }
@@ -255,7 +263,25 @@ async function main() {
   }
 
   console.log(`\n📤 ارسال پیامک آزمایشی به ${recipient} ...`);
-  console.log(`   متن (${body.length} کاراکتر): ${body}`);
+  // درایور sms.ir «لغو۱۱» را خودش ته متن می‌گذارد. اگر اینجا متنِ
+  // قبل از آن را نشان بدهیم، طول اشتباه حساب می‌شود — و طول مهم
+  // است: پیامک فارسی ۷۰ کاراکتر است و چند کاراکتر اضافه یعنی دو
+  // پیامک و دو برابر هزینه.
+  const tail = (() => {
+    if (driver.name !== "smsir") return "";
+    const raw = process.env.SMSIR_MESSAGE_SUFFIX;
+    const v = raw === undefined || raw === "" ? "لغو۱۱" : raw;
+    return v === "-" ? "" : v;
+  })();
+  const finalBody = tail ? withSuffix(body, tail) : body;
+  console.log(`   متن (${finalBody.length} کاراکتر): ${finalBody}`);
+  if (tail) {
+    const parts = Math.ceil(finalBody.length / 70);
+    console.log(
+      `   «${tail}» را خودِ برنامه اضافه می‌کند • حدود ${parts} پیامک` +
+        (parts > 1 ? "  ⚠️ بیش از یکی یعنی چند برابر هزینه" : ""),
+    );
+  }
   const plain = await driver.send(recipient, body);
 
   if (plain.ok) {
