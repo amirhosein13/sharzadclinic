@@ -1,13 +1,14 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
+import type { AppointmentStatus } from "@prisma/client";
 import { bookingSchema, fieldErrors, trackSchema } from "@/lib/validators";
 import { normalizeSource } from "@/lib/referral-sources";
 import { attachReferral } from "@/lib/referrals";
 import { noShowProfile } from "@/lib/no-shows";
 import { getAvailableSlots, releaseExpiredHolds } from "@/lib/availability";
 import { atTime, formatJalaliDateTime, parseYmdKey } from "@/lib/date";
-import { generateBookingCode, normalizeName } from "@/lib/utils";
+import { generateBookingCode, normalizeName, toFa } from "@/lib/utils";
 import { notifyBookingCreated, notifyBookingEmail } from "@/lib/notifications";
 import { createCustomerSession, getCustomerSession } from "@/lib/customer-auth";
 import { DEFAULT_SETTINGS, getSettings } from "@/lib/settings";
@@ -115,6 +116,54 @@ export async function createBooking(formData: FormData): Promise<BookingResult> 
       await attachReferral({ referredId: customer.id, code: input.referralCode }).catch(
         () => undefined,
       );
+    }
+
+    // ── سقف نوبت در یک روز ──────────────────────────────────
+    //
+    // بدون این، یک نفر می‌تواند تقویم یک روز را پر کند و وقت‌ها را از
+    // بقیه بگیرد. شمارش روی *پرونده‌ی مشتری* است نه شماره‌ی تلفن:
+    // در خانواده‌های ایرانی یک شماره بین چند نفر مشترک است (مادر و
+    // دختر)، و شمردن بر اساس شماره رزروِ درستِ خانواده را رد می‌کرد.
+    const dayStart = new Date(startsAt);
+    dayStart.setHours(0, 0, 0, 0);
+    const dayEnd = new Date(dayStart);
+    dayEnd.setDate(dayEnd.getDate() + 1);
+
+    const live: AppointmentStatus[] = ["PENDING", "CONFIRMED"];
+    const [sameServiceToday, allToday] = await Promise.all([
+      prisma.appointment.count({
+        where: {
+          customerId: customer.id,
+          serviceId: service.id,
+          startsAt: { gte: dayStart, lt: dayEnd },
+          status: { in: live },
+        },
+      }),
+      prisma.appointment.count({
+        where: {
+          customerId: customer.id,
+          startsAt: { gte: dayStart, lt: dayEnd },
+          status: { in: live },
+        },
+      }),
+    ]);
+
+    const limits = await getSettings();
+    const maxSame =
+      Number(limits.maxSameServicePerDay ?? DEFAULT_SETTINGS.maxSameServicePerDay) || 0;
+    const maxAll = Number(limits.maxBookingsPerDay ?? DEFAULT_SETTINGS.maxBookingsPerDay) || 0;
+
+    if (maxSame > 0 && sameServiceToday >= maxSame) {
+      return {
+        ok: false,
+        message: `برای «${service.title}» در یک روز حداکثر ${toFa(maxSame)} نوبت می‌شود گرفت. برای نوبت بیشتر با کلینیک تماس بگیرید.`,
+      };
+    }
+    if (maxAll > 0 && allToday >= maxAll) {
+      return {
+        ok: false,
+        message: `در یک روز حداکثر ${toFa(maxAll)} نوبت می‌شود گرفت. برای نوبت بیشتر با کلینیک تماس بگیرید.`,
+      };
     }
 
     // اگر همین مشتری برای همین ساعت نوبت دارد، تکراری نسازیم

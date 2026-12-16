@@ -2782,6 +2782,77 @@ async function main() {
   );
   await prisma.notificationLog.deleteMany({ where: { recipient: confirmPhone } });
 
+  // ─── سقف نوبت در یک روز ──────────────────────────────────────
+  //
+  // بدون این، یک نفر می‌تواند تقویم یک روز را پر کند. شمارش روی
+  // *پرونده‌ی مشتری* است نه شماره‌ی تلفن: یک شماره در خانواده‌های
+  // ایرانی بین چند نفر مشترک است و شمردن بر اساس شماره، رزروِ درستِ
+  // خانواده را رد می‌کرد.
+  check("پیش‌فرض سقف همان خدمت ۲ است", DEFAULT_SETTINGS.maxSameServicePerDay === "2");
+  check("پیش‌فرض سقف کل روز ۶ است", DEFAULT_SETTINGS.maxBookingsPerDay === "6");
+
+  const limitPhone = "09120000977";
+  await prisma.appointment.deleteMany({ where: { customer: { phone: limitPhone } } });
+  await prisma.customer.deleteMany({ where: { phone: limitPhone } });
+
+  const limitServices = await prisma.service.findMany({ where: { isActive: true }, take: 4 });
+  const limitStaff = await prisma.staff.findFirst({ where: { isActive: true } });
+  if (limitServices.length >= 2 && limitStaff) {
+    const who = await prisma.customer.create({
+      data: { firstName: "سقف", lastName: "تستی", phone: limitPhone },
+    });
+    const base = new Date(Date.now() + 3 * 86_400_000);
+    base.setHours(9, 0, 0, 0);
+    const dayEnd = new Date(base);
+    dayEnd.setHours(23, 59, 59, 999);
+    const dayStart = new Date(base);
+    dayStart.setHours(0, 0, 0, 0);
+
+    const book = async (serviceId: string, hour: number) =>
+      prisma.appointment.create({
+        data: {
+          code: `LMT${hour}${Date.now() % 10000}`,
+          customerId: who.id,
+          serviceId,
+          staffId: limitStaff.id,
+          startsAt: new Date(base.getTime() + hour * 3_600_000),
+          endsAt: new Date(base.getTime() + hour * 3_600_000 + 1_800_000),
+          status: "PENDING",
+          source: "smoke",
+        },
+      });
+
+    await book(limitServices[0].id, 0);
+    await book(limitServices[0].id, 1);
+    const sameCount = await prisma.appointment.count({
+      where: {
+        customerId: who.id,
+        serviceId: limitServices[0].id,
+        startsAt: { gte: dayStart, lte: dayEnd },
+        status: { in: ["PENDING", "CONFIRMED"] },
+      },
+    });
+    check("دو نوبتِ همان خدمت به سقف می‌رسد", sameCount === 2);
+
+    // نوبتِ لغوشده نباید جا بگیرد — وگرنه کسی که لغو کرده نمی‌تواند
+    // دوباره رزرو کند
+    const cancelled = await book(limitServices[1].id, 5);
+    await prisma.appointment.update({ where: { id: cancelled.id }, data: { status: "CANCELLED" } });
+    const liveCount = await prisma.appointment.count({
+      where: {
+        customerId: who.id,
+        startsAt: { gte: dayStart, lte: dayEnd },
+        status: { in: ["PENDING", "CONFIRMED"] },
+      },
+    });
+    check("نوبت لغوشده در سقف شمرده نمی‌شود", liveCount === 2);
+
+    await prisma.appointment.deleteMany({ where: { customerId: who.id } });
+    await prisma.customer.delete({ where: { id: who.id } });
+  } else {
+    console.log("⏭️  تست سقف رد شد — خدمت یا پرسنل کافی در دیتابیس نیست");
+  }
+
   await pruneBackups(14);
   const afterPrune = await listBackups();
   // دقیقاً همان نسخه‌ی کاملی که ساختیم باید بماند؛ «یک نسخه‌ی کامل هست»

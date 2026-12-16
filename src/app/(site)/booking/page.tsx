@@ -58,6 +58,22 @@ export default async function BookingPage({
     }),
   ]);
 
+  // رضایت‌نامه‌های هر خدمت، تا مشتری قبل از رزرو بداند چه چیزی را
+  // قرار است امضا کند — نه اینکه روز نوبت غافلگیر شود
+  const consentLinks = await prisma.consentTemplateService.findMany({
+    where: { template: { isActive: true } },
+    select: {
+      serviceId: true,
+      template: { select: { id: true, title: true, body: true, order: true } },
+    },
+  });
+  const consentsByService = new Map<string, { id: string; title: string; body: string }[]>();
+  for (const link of consentLinks.sort((a, b) => a.template.order - b.template.order)) {
+    const list = consentsByService.get(link.serviceId) ?? [];
+    list.push({ id: link.template.id, title: link.template.title, body: link.template.body });
+    consentsByService.set(link.serviceId, list);
+  }
+
   return (
     <>
       <PageHero
@@ -97,6 +113,7 @@ export default async function BookingPage({
             categoryTitle: s.category.title,
             // بیعانه فقط وقتی معنی دارد که درگاه پرداخت تنظیم شده باشد
             depositAmount: gatewayReady ? depositOf(s, globalPercent) : 0,
+            consents: consentsByService.get(s.id) ?? [],
           }))}
           staff={staff.map((m) => ({
             id: m.id,

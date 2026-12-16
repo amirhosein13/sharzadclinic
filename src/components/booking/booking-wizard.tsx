@@ -6,6 +6,7 @@ import Link from "next/link";
 import {
   ArrowLeft, ArrowRight, Calendar, Check, CircleCheck, Clock, Copy, CreditCard,
   Loader2, Sparkles, User,
+  FileSignature,
 } from "lucide-react";
 import { toast } from "sonner";
 import { createBooking } from "@/app/actions/booking";
@@ -29,6 +30,15 @@ export type WizardService = {
   categoryTitle: string;
   /** اگر بیشتر از صفر باشد، نوبت فقط پس از پرداخت این مبلغ قطعی می‌شود */
   depositAmount: number;
+  /**
+   * رضایت‌نامه‌هایی که این خدمت لازم دارد.
+   *
+   * اینجا فقط *نشان داده* می‌شوند تا مشتری قبل از رزرو بداند چه چیزی
+   * را می‌پذیرد. امضای رسمی همچنان حضوری و در کلینیک گرفته می‌شود —
+   * اگر تیکِ آنلاین را به‌جای امضا می‌نشاندیم، یادآوریِ منشی در
+   * «برنامه‌ی روز» خاموش می‌شد و سند حقوقی هیچ‌وقت امضا نمی‌شد.
+   */
+  consents?: { id: string; title: string; body: string }[];
 };
 
 export type WizardCustomer = {
@@ -506,6 +516,34 @@ export function BookingWizard({
                     نگه داشته می‌شود و در این مدت کسی دیگر نمی‌تواند آن را رزرو کند.
                     مبلغ بیعانه از هزینه‌ی نهایی کسر می‌شود.
                   </p>
+                </div>
+              )}
+
+              {(service.consents?.length ?? 0) > 0 && (
+                <div className="rounded-3xl border border-[color:var(--line)] bg-[color:var(--bg-sunken)] p-5">
+                  <p className="flex items-center gap-2 text-sm font-semibold">
+                    <FileSignature className="size-4 text-rose-500" />
+                    پیش از این خدمت، این را بخوانید
+                  </p>
+                  {service.consents!.map((c) => (
+                    <details key={c.id} className="mt-3 rounded-2xl bg-[color:var(--bg-elevated)] p-4">
+                      <summary className="cursor-pointer text-sm font-medium">{c.title}</summary>
+                      <p className="mt-3 whitespace-pre-line text-xs leading-7 text-[color:var(--fg-muted)]">
+                        {c.body}
+                      </p>
+                    </details>
+                  ))}
+                  <label className="mt-4 flex cursor-pointer items-start gap-2.5 text-xs leading-6">
+                    <input
+                      type="checkbox"
+                      required
+                      className="mt-0.5 size-4 shrink-0 accent-rose-500"
+                    />
+                    <span>
+                      خواندم و می‌پذیرم. می‌دانم که فرم رسمی را روز مراجعه در کلینیک امضا
+                      می‌کنم.
+                    </span>
+                  </label>
                 </div>
               )}
 
