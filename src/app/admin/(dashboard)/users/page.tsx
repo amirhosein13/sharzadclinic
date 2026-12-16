@@ -47,7 +47,7 @@ export default async function AdminUsersPage() {
               <thead className="bg-[color:var(--bg-sunken)] text-xs text-[color:var(--fg-muted)]">
                 <tr>
                   <th className="px-3 sm:px-5 py-3 text-right font-medium">نام</th>
-                  <th className="px-3 sm:px-5 py-3 text-right font-medium">ایمیل</th>
+                  <th className="px-3 sm:px-5 py-3 text-right font-medium">شناسه‌ی ورود</th>
                   <th className="px-3 sm:px-5 py-3 text-right font-medium">نقش</th>
                   <th className="px-3 sm:px-5 py-3 text-right font-medium">آخرین ورود</th>
                   <th className="px-3 sm:px-5 py-3 text-right font-medium"> </th>
@@ -66,7 +66,12 @@ export default async function AdminUsersPage() {
                       {!user.isActive && <Badge tone="red">غیرفعال</Badge>}
                     </td>
                     <td className="px-3 sm:px-5 py-4 text-xs" dir="ltr">
-                      <span className="block text-right">{user.email}</span>
+                      <span className="block text-right">{user.username ?? user.email}</span>
+                      {user.username && user.email && (
+                        <span className="block text-right text-[11px] text-[color:var(--fg-subtle)]">
+                          {user.email}
+                        </span>
+                      )}
                     </td>
                     <td className="px-3 sm:px-5 py-4">
                       <Badge tone={user.role === "ADMIN" ? "gold" : "plum"}>{ROLE_LABELS[user.role]}</Badge>
@@ -90,6 +95,7 @@ export default async function AdminUsersPage() {
                             id: user.id,
                             name: user.name,
                             email: user.email,
+                            username: user.username,
                             phone: user.phone,
                             role: user.role,
                             staffId: user.staffId,

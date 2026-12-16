@@ -39,7 +39,10 @@ export const trackSchema = z.object({
 });
 
 export const loginSchema = z.object({
-  email: z.string().trim().email("ایمیل معتبر نیست"),
+  // نام کاربری یا ایمیل — قالبش را اینجا سخت‌گیری نمی‌کنیم، چون
+  // «شناسه‌ی نامعتبر» و «شناسه‌ی اشتباه» برای کاربر یکی است و تفکیکش
+  // فقط کمک می‌کند بفهمد چه شناسه‌هایی وجود دارند.
+  email: z.string().trim().min(1, "نام کاربری را وارد کنید").max(120),
   password: z.string().min(6, "رمز عبور حداقل ۶ کاراکتر است"),
 });
 
@@ -180,17 +183,41 @@ export const paymentSchema = z.object({
 
 export const userSchema = z.object({
   name: z.string().trim().min(2, "نام را وارد کنید").max(80),
-  email: z.string().trim().toLowerCase().email("ایمیل معتبر نیست"),
+  /**
+   * شناسه‌ی ورود. بیشتر پرسنل کلینیک ایمیل ندارند، پس اجبارِ ایمیل
+   * یعنی ساختن ایمیل الکی که کسی یادش نمی‌ماند.
+   *
+   * فقط حروف و عدد انگلیسی و . _ - تا در صفحه‌ی ورود روی هر
+   * صفحه‌کلیدی بی‌دردسر تایپ شود.
+   */
+  username: z
+    .union([
+      z.literal(""),
+      z
+        .string()
+        .trim()
+        .toLowerCase()
+        .min(3, "نام کاربری حداقل ۳ حرف باشد")
+        .max(32, "نام کاربری خیلی بلند است")
+        .regex(/^[a-z0-9._-]+$/, "فقط حروف و عدد انگلیسی و . _ -"),
+    ])
+    .optional(),
+  email: z.union([z.literal(""), z.string().trim().toLowerCase().email("ایمیل معتبر نیست")]).optional(),
   // برای بازیابی رمز عبور — اختیاری، ولی بدونش این حساب راه برگشتی ندارد
   phone: z.union([z.literal(""), phoneSchema]).optional(),
   role: z.enum(["ADMIN", "MANAGER", "RECEPTION", "OPERATOR"]),
   staffId: z.string().trim().optional(),
   password: z.union([z.literal(""), z.string().min(8, "رمز عبور حداقل ۸ کاراکتر باشد")]).optional(),
   isActive: z.coerce.boolean().optional(),
-}).refine((v) => v.role !== "OPERATOR" || !!v.staffId, {
-  message: "برای نقش اپراتور باید یکی از پرسنل انتخاب شود",
-  path: ["staffId"],
-});
+})
+  .refine((v) => !!v.username || !!v.email, {
+    message: "نام کاربری را وارد کنید",
+    path: ["username"],
+  })
+  .refine((v) => v.role !== "OPERATOR" || !!v.staffId, {
+    message: "برای نقش اپراتور باید یکی از پرسنل انتخاب شود",
+    path: ["staffId"],
+  });
 
 /** تاریخ شمسی به شکل ۱۴۰۵/۰۶/۱۵ یا خالی */
 const jalaliDate = z

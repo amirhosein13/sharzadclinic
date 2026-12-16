@@ -17,18 +17,24 @@ async function main() {
 
   // ─── کاربر ادمین ─────────────────────────────────────────
   const email = (process.env.ADMIN_EMAIL || "admin@sharzadclinic.ir").toLowerCase();
+  // نام کاربری ساده، چون ورود با ایمیل برای کسی که ایمیل ندارد
+  // اضافی است. ایمیل هم می‌ماند تا حساب‌های قدیمی نشکنند.
+  const username = (process.env.ADMIN_USERNAME || "admin").toLowerCase();
   const password = process.env.ADMIN_PASSWORD || "Admin@12345";
   await prisma.user.upsert({
     where: { email },
-    update: {},
+    // حسابِ موجود رمزش دست‌نخورده می‌ماند، ولی اگر نام کاربری ندارد
+    // یکی می‌گیرد — وگرنه نصبِ قدیمی تا ابد فقط با ایمیل وارد می‌شود
+    update: { username: { set: username } },
     create: {
       email,
+      username,
       name: process.env.ADMIN_NAME || "مدیر کلینیک",
       passwordHash: await bcrypt.hash(password, 12),
       role: "ADMIN",
     },
   });
-  console.log(`   👤 ادمین: ${email} / ${password}`);
+  console.log(`   👤 ادمین: ${username} / ${password}`);
 
   // ─── ساعات کاری کلینیک (۰ = شنبه) ────────────────────────
   for (let weekday = 0; weekday <= 6; weekday++) {

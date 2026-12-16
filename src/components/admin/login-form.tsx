@@ -20,12 +20,15 @@ export function LoginForm({ next }: { next?: string }) {
           داشبورد می‌افتادند و homeFor هیچ‌وقت اثر نداشت. */}
       <input type="hidden" name="next" value={next ?? ""} />
 
-      <Field label="ایمیل" required error={state.errors?.email}>
+      {/* type="email" نباشد: مرورگر نام کاربریِ بدون @ را رد می‌کرد */}
+      <Field label="نام کاربری" required error={state.errors?.email}>
         <Input
           name="email"
-          type="email"
-          placeholder="admin@sharzadclinic.ir"
+          type="text"
+          placeholder="narges"
           autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
           dir="ltr"
           className="text-right"
         />

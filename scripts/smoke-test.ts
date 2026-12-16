@@ -59,6 +59,8 @@ import { tidyRichText } from "../src/lib/rich-text";
 import { getSmsDriver, meliErrorMessage } from "../src/lib/notifications/sms";
 import { __smsIrDriverForTests, smsProviderStatus, withSuffix } from "../src/lib/notifications/sms";
 import { issueOtp, registerVerifiedCustomer, verifyOtp } from "../src/lib/customer-auth";
+import { authenticate, hashPassword } from "../src/lib/auth";
+import { userSchema } from "../src/lib/validators";
 import { dayKey, daysLate, dutyMatchesDay, ensureTasksForDay, retireStaleTasks } from "../src/lib/duties";
 import { PUBLIC_UPLOAD_DIR, PUBLIC_URL_PREFIX, saveUpload, uploadDirStatus } from "../src/lib/upload";
 import { notifyOtp } from "../src/lib/notifications";
@@ -2702,6 +2704,50 @@ async function main() {
     if (smsEnvBackup[k] === undefined) delete process.env[k];
     else process.env[k] = smsEnvBackup[k]!;
   }
+
+  // ─── ورود با نام کاربری ──────────────────────────────────────
+  //
+  // بیشتر پرسنل کلینیک ایمیل ندارند و اجبارِ ایمیل یعنی ساختن ایمیل
+  // الکی که کسی یادش نمی‌ماند. حساب‌های قدیمی باید دست‌نخورده با
+  // ایمیلشان وارد شوند.
+  await prisma.user.deleteMany({ where: { username: { in: ["smokeuser", "smokeboth"] } } });
+  await prisma.user.deleteMany({ where: { email: "smoke-both@example.com" } });
+
+  const pass = await hashPassword("Smoke@12345");
+  await prisma.user.create({
+    data: { name: "تست نام کاربری", username: "smokeuser", email: null, passwordHash: pass, role: "RECEPTION" },
+  });
+  await prisma.user.create({
+    data: {
+      name: "تست هر دو", username: "smokeboth", email: "smoke-both@example.com",
+      passwordHash: pass, role: "RECEPTION",
+    },
+  });
+
+  check("ورود فقط با نام کاربری", !!(await authenticate("smokeuser", "Smoke@12345")));
+  check("نام کاربری به بزرگ و کوچک حساس نیست", !!(await authenticate("SmokeUser", "Smoke@12345")));
+  check("فاصله‌ی اضافه مانع ورود نمی‌شود", !!(await authenticate("  smokeuser ", "Smoke@12345")));
+  check("ورود با ایمیل هم کار می‌کند", !!(await authenticate("smoke-both@example.com", "Smoke@12345")));
+  check("همان حساب با نام کاربری‌اش هم وارد می‌شود", !!(await authenticate("smokeboth", "Smoke@12345")));
+  check("رمز غلط رد می‌شود", !(await authenticate("smokeuser", "wrong")));
+  check("کاربر ناموجود رد می‌شود", !(await authenticate("nobody-here", "Smoke@12345")));
+
+  // ولیدیتور: دست‌کم یکی از نام کاربری یا ایمیل لازم است
+  const base = { name: "کسی", role: "RECEPTION" as const, password: "Secret12", isActive: true };
+  check(
+    "بدون نام کاربری و بدون ایمیل، ساخت کاربر رد می‌شود",
+    !userSchema.safeParse({ ...base, username: "", email: "" }).success,
+  );
+  check(
+    "فقط نام کاربری کافی است",
+    userSchema.safeParse({ ...base, username: "narges", email: "" }).success,
+  );
+  check(
+    "نام کاربری با حرف فارسی رد می‌شود",
+    !userSchema.safeParse({ ...base, username: "نرگس", email: "" }).success,
+  );
+
+  await prisma.user.deleteMany({ where: { username: { in: ["smokeuser", "smokeboth"] } } });
 
   await pruneBackups(14);
   const afterPrune = await listBackups();

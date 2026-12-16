@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { authenticate, createSession, destroySession, logAction } from "@/lib/auth";
+import { authenticate, createSession, destroySession, logAction, normalizeLoginId } from "@/lib/auth";
 import { fieldErrors, loginSchema } from "@/lib/validators";
 import { checkLoginAllowed, recordFailedLogin } from "@/lib/login-guard";
 import { homeFor } from "@/lib/guard";
@@ -25,7 +25,7 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
     const after = await checkLoginAllowed(parsed.data.email);
     return {
       message: after.allowed
-        ? "ایمیل یا رمز عبور اشتباه است."
+        ? "نام کاربری یا رمز عبور اشتباه است."
         : after.message,
     };
   }
@@ -36,8 +36,8 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
     action: "login",
     entity: "User",
     entityId: user.id,
-    // ایمیل مبنای شمارش تلاش‌های ناموفق است
-    detail: user.email.toLowerCase(),
+    // شناسه‌ی ورود مبنای شمارش تلاش‌های ناموفق است
+    detail: normalizeLoginId(user.email),
   });
 
   // هر نقش به صفحه‌ی خانه‌ی خودش می‌رود

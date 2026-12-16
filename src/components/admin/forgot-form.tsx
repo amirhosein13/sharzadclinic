@@ -29,7 +29,7 @@ function Alert({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * بازیابی رمز پنل در دو مرحله: ایمیل ← کد پیامکی + رمز تازه.
+ * بازیابی رمز پنل در دو مرحله: نام کاربری ← کد پیامکی + رمز تازه.
  * کد به موبایلی می‌رود که برای همان کاربر در بخش «کاربران» ثبت شده است.
  */
 export function ForgotForm() {
@@ -40,7 +40,7 @@ export function ForgotForm() {
 
   return (
     <form action={action} className="space-y-5">
-      <Field label="ایمیل حساب پنل" required error={state.errors?.email}>
+      <Field label="نام کاربری حساب پنل" required error={state.errors?.email}>
         <Input
           name="email"
           type="email"

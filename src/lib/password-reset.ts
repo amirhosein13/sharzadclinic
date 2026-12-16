@@ -2,6 +2,7 @@ import "server-only";
 import bcrypt from "bcryptjs";
 import { randomInt } from "node:crypto";
 import { prisma } from "./prisma";
+import { normalizeLoginId } from "./auth";
 import { normalizePhone, toFa } from "./utils";
 import { clearLoginAttempts } from "./login-guard";
 
@@ -35,9 +36,11 @@ export function maskPhone(phone: string): string {
  * همچنان ok است تا از بیرون تفاوتی دیده نشود.
  */
 export async function issueResetCode(rawEmail: string): Promise<ResetRequest> {
-  const email = rawEmail.toLowerCase().trim();
-  const user = await prisma.user.findUnique({
-    where: { email },
+  const email = normalizeLoginId(rawEmail);
+  // شناسه می‌تواند نام کاربری باشد یا ایمیل — همان چیزی که در صفحه‌ی
+  // ورود زده می‌شود
+  const user = await prisma.user.findFirst({
+    where: { OR: [{ username: email }, { email }] },
     select: { id: true, phone: true, isActive: true },
   });
 
@@ -83,11 +86,11 @@ export async function resetPasswordWithCode(
   rawCode: string,
   newPassword: string,
 ): Promise<ResetResult> {
-  const email = rawEmail.toLowerCase().trim();
+  const email = normalizeLoginId(rawEmail);
   const code = rawCode.trim();
 
-  const user = await prisma.user.findUnique({
-    where: { email },
+  const user = await prisma.user.findFirst({
+    where: { OR: [{ username: email }, { email }] },
     select: { id: true, phone: true, isActive: true },
   });
   // پیام یکسان با «کد اشتباه» تا نبودِ حساب از این‌جا هم لو نرود

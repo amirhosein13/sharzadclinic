@@ -22,7 +22,7 @@ async function guardUsers<T>(fn: () => Promise<T>): Promise<T | FormResult> {
     if (message === "UNAUTHORIZED") return FAIL("برای این کار باید وارد حساب شوید.");
     if (message === "FORBIDDEN") return FAIL("فقط مدیر کل می‌تواند کاربران را مدیریت کند.");
     if (message.includes("Unique constraint")) {
-      return FAIL("این ایمیل یا این پرسنل قبلاً به حسابی متصل شده است.");
+      return FAIL("این نام کاربری یا ایمیل یا این پرسنل قبلاً گرفته شده است.");
     }
     console.error(error);
     return FAIL("ذخیره‌سازی با خطا مواجه شد.");
@@ -36,6 +36,7 @@ export async function saveUser(formData: FormData): Promise<FormResult> {
     const id = text(formData.get("id"));
     const parsed = userSchema.safeParse({
       name: text(formData.get("name")),
+      username: text(formData.get("username")),
       email: text(formData.get("email")),
       phone: text(formData.get("phone")),
       role: text(formData.get("role")),
@@ -50,7 +51,8 @@ export async function saveUser(formData: FormData): Promise<FormResult> {
 
     const data = {
       name: v.name,
-      email: v.email,
+      username: v.username || null,
+      email: v.email || null,
       phone: v.phone || null,
       role: v.role,
       staffId: v.role === "OPERATOR" ? (v.staffId || null) : null,

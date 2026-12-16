@@ -3,8 +3,10 @@
  * قطع است یا برای حساب موبایلی ثبت نشده.
  *
  *   npm run reset-password                       فهرست حساب‌ها را نشان می‌دهد
- *   npm run reset-password -- --email a@b.c      رمز تصادفی می‌سازد و چاپ می‌کند
- *   npm run reset-password -- --email a@b.c --password "رمز دلخواه"
+ *   npm run reset-password -- --user narges     رمز تصادفی می‌سازد و چاپ می‌کند
+ *   npm run reset-password -- --user narges --password "رمز دلخواه"
+ *
+ *   --user نام کاربری یا ایمیل را می‌گیرد. --email هم هنوز کار می‌کند.
  *
  * قفلِ «چند تلاش ناموفق» هم برداشته می‌شود تا بلافاصله بتوان وارد شد.
  */
@@ -28,7 +30,7 @@ function suggestPassword(): string {
 async function listUsers() {
   const users = await prisma.user.findMany({
     orderBy: { createdAt: "asc" },
-    select: { email: true, name: true, role: true, isActive: true, phone: true },
+    select: { username: true, email: true, name: true, role: true, isActive: true, phone: true },
   });
 
   if (users.length === 0) {
@@ -43,19 +45,20 @@ async function listUsers() {
       u.isActive ? null : "غیرفعال",
       u.phone ? null : "بدون موبایل (بازیابی از سایت ندارد)",
     ].filter(Boolean);
-    console.log(`  ${u.email}\n    ${u.name} — ${flags.join(" • ")}`);
+    console.log(`  ${u.username ?? u.email}\n    ${u.name} — ${flags.join(" • ")}`);
   }
-  console.log(`\nبرای عوض‌کردن رمز:\n  npm run reset-password -- --email ${users[0].email}`);
+  console.log(`\nبرای عوض‌کردن رمز:\n  npm run reset-password -- --user ${users[0].username ?? users[0].email}`);
 }
 
 async function main() {
-  const email = arg("email")?.toLowerCase().trim();
+  // --user تازه است و --email برای سازگاری با دستورهای قدیمی مانده
+  const email = (arg("user") ?? arg("email"))?.toLowerCase().trim();
   if (!email) {
     await listUsers();
     return;
   }
 
-  const user = await prisma.user.findUnique({ where: { email } });
+  const user = await prisma.user.findFirst({ where: { OR: [{ username: email }, { email }] } });
   if (!user) {
     console.error(`❌ حسابی با ایمیل ${email} پیدا نشد.\n`);
     await listUsers();

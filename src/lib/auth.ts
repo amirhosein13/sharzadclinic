@@ -97,15 +97,38 @@ export async function requirePermission(permission: Permission): Promise<Session
   return user;
 }
 
-export async function authenticate(email: string, password: string): Promise<SessionUser | null> {
-  const user = await prisma.user.findUnique({ where: { email: email.toLowerCase().trim() } });
+/**
+ * شناسه‌ی ورود را یکدست می‌کند تا «Admin» و «admin » و «ADMIN» یکی
+ * شمرده شوند — هم موقع ورود، هم موقع شمردن تلاش‌های ناموفق.
+ */
+export function normalizeLoginId(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+/**
+ * ورود با نام کاربری *یا* ایمیل.
+ *
+ * بیشتر پرسنل کلینیک ایمیل ندارند و ساختن ایمیل الکی برایشان فقط یک
+ * چیز اضافه بود که باید حفظ می‌کردند. حساب‌های قدیمی که فقط ایمیل
+ * دارند دست‌نخورده کار می‌کنند.
+ */
+export async function authenticate(
+  identifier: string,
+  password: string,
+): Promise<SessionUser | null> {
+  const id = normalizeLoginId(identifier);
+  const user = await prisma.user.findFirst({
+    where: { OR: [{ username: id }, { email: id }] },
+  });
   if (!user || !user.isActive) return null;
   if (!(await verifyPassword(password, user.passwordHash))) return null;
 
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
   return {
     id: user.id,
-    email: user.email,
+    // شناسه‌ای که کاربر با آن وارد شده — همان چیزی که در نوار کناری
+    // و گزارش فعالیت نشان داده می‌شود
+    email: user.username ?? user.email ?? "",
     name: user.name,
     role: user.role,
     staffId: user.staffId,

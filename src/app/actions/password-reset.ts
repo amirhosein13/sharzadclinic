@@ -23,10 +23,11 @@ export type ResetState =
     }
   | { step: "done" };
 
-const emailSchema = z.object({ email: z.string().trim().email("ایمیل معتبر نیست") });
+// شناسه می‌تواند نام کاربری باشد یا ایمیل
+const emailSchema = z.object({ email: z.string().trim().min(1, "نام کاربری را وارد کنید").max(120) });
 
 const codeSchema = z.object({
-  email: z.string().trim().email(),
+  email: z.string().trim().min(1).max(120),
   code: z.string().trim().regex(/^\d{6}$/, "کد ۶ رقمی است"),
   password: z.string().min(8, "رمز تازه حداقل ۸ کاراکتر باشد"),
 });
@@ -42,7 +43,9 @@ export async function requestReset(_prev: ResetState, formData: FormData): Promi
 
   let simulated = false;
   if (result.code && result.maskedPhone) {
-    const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
+    const user = await prisma.user.findFirst({
+      where: { OR: [{ username: email.toLowerCase() }, { email: email.toLowerCase() }] },
+    });
     if (user?.phone) {
       const sent = await notifyPasswordReset(user.phone, result.code).catch(() => ({
         ok: false,

@@ -14,7 +14,8 @@ const ROLES: Role[] = ["ADMIN", "MANAGER", "RECEPTION", "OPERATOR"];
 export type UserFormValues = {
   id: string;
   name: string;
-  email: string;
+  username: string | null;
+  email: string | null;
   phone: string | null;
   role: Role;
   staffId: string | null;
@@ -33,7 +34,7 @@ export function UserForm({
   return (
     <CrudDialog
       title={editing ? `ویرایش «${user.name}»` : "افزودن کاربر"}
-      description="هر کاربر با ایمیل و رمز عبور خودش وارد پنل می‌شود."
+      description="هر کاربر با نام کاربری و رمز عبور خودش وارد پنل می‌شود."
       action={saveUser}
       submitLabel={editing ? "ذخیره‌ی تغییرات" : "ساخت کاربر"}
       trigger={(open) =>
@@ -74,14 +75,33 @@ function Fields({
     <>
       {user && <input type="hidden" name="id" value={user.id} />}
 
-      <div className="grid gap-5 sm:grid-cols-2">
-        <Field label="نام و نام خانوادگی" required error={errors.name}>
-          <Input name="name" defaultValue={user?.name} />
-        </Field>
-        <Field label="ایمیل" required error={errors.email}>
-          <Input name="email" type="email" defaultValue={user?.email} dir="ltr" className="text-right" />
-        </Field>
-      </div>
+      <Field label="نام و نام خانوادگی" required error={errors.name}>
+        <Input name="name" defaultValue={user?.name} />
+      </Field>
+
+      <Field
+        label="نام کاربری"
+        required
+        error={errors.username}
+        hint="با همین وارد پنل می‌شود. حروف و عدد انگلیسی، مثل narges یا reception"
+      >
+        <Input
+          name="username"
+          defaultValue={user?.username ?? ""}
+          dir="ltr"
+          className="text-right"
+          autoComplete="off"
+          placeholder="narges"
+        />
+      </Field>
+
+      <Field
+        label="ایمیل"
+        error={errors.email}
+        hint="اختیاری. هیچ ایمیلی به کاربران پنل فرستاده نمی‌شود؛ فقط اگر بخواهند با ایمیل وارد شوند"
+      >
+        <Input name="email" type="email" defaultValue={user?.email ?? ""} dir="ltr" className="text-right" />
+      </Field>
 
       <Field
         label="موبایل"
