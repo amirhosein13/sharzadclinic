@@ -63,7 +63,8 @@ import { authenticate, hashPassword } from "../src/lib/auth";
 import { userSchema } from "../src/lib/validators";
 import { dayKey, daysLate, dutyMatchesDay, ensureTasksForDay, retireStaleTasks } from "../src/lib/duties";
 import { PUBLIC_UPLOAD_DIR, PUBLIC_URL_PREFIX, saveUpload, uploadDirStatus } from "../src/lib/upload";
-import { notifyOtp } from "../src/lib/notifications";
+import { notifyOtp, notifyBookingConfirmed } from "../src/lib/notifications";
+import { DEFAULT_SETTINGS } from "../src/lib/settings";
 import { fromJalali } from "../src/lib/date";
 
 const prisma = new PrismaClient();
@@ -2748,6 +2749,38 @@ async function main() {
   );
 
   await prisma.user.deleteMany({ where: { username: { in: ["smokeuser", "smokeboth"] } } });
+
+  // ─── پیامک فقط بعد از تأیید منشی ─────────────────────────────
+  //
+  // درگاه پرداخت وصل نیست، پس رزرو آنلاین هنوز قطعی نیست: مشتری باید
+  // بیعانه را واریز کند و منشی تأیید کند. پیامکِ «ثبت شد» در لحظه‌ی
+  // رزرو این توهم را می‌ساخت که کار تمام است، و بعد مشتری سر وقت
+  // می‌آمد بی‌آنکه واریزی کرده باشد.
+  check(
+    "پیش‌فرض: پیامکِ لحظه‌ی رزرو خاموش است",
+    DEFAULT_SETTINGS.bookingSmsOnCreate === "0",
+  );
+
+  // چون پیامکِ «ثبت شد» نمی‌رود، کد پیگیری فقط از راه پیامکِ تأیید
+  // به دست مشتری می‌رسد — اگر از قلم بیفتد، مشتری کدی ندارد
+  const confirmPhone = "09120000944";
+  await prisma.notificationLog.deleteMany({ where: { recipient: confirmPhone } });
+  await notifyBookingConfirmed({
+    phone: confirmPhone,
+    customerName: "تست",
+    serviceTitle: "لیزر",
+    startsAt: new Date(),
+    code: "SH-TEST1",
+  });
+  const confirmLog = await prisma.notificationLog.findFirst({
+    where: { recipient: confirmPhone },
+    orderBy: { createdAt: "desc" },
+  });
+  check(
+    "پیامک تأیید کد پیگیری را دارد",
+    !!confirmLog?.body?.includes("SH-TEST1"),
+  );
+  await prisma.notificationLog.deleteMany({ where: { recipient: confirmPhone } });
 
   await pruneBackups(14);
   const afterPrune = await listBackups();

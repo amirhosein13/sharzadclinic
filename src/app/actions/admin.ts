@@ -64,6 +64,9 @@ export async function updateAppointmentStatus(
         customerName,
         serviceTitle: appointment.service.title,
         startsAt: appointment.startsAt,
+        // وقتی پیامکِ «ثبت شد» نمی‌رود، این تنها جایی است که کد
+        // پیگیری به دست مشتری می‌رسد
+        code: appointment.code,
       }).catch(() => undefined);
     } else if (status === "CANCELLED") {
       await notifyBookingCancelled({

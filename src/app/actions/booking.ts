@@ -10,7 +10,7 @@ import { atTime, formatJalaliDateTime, parseYmdKey } from "@/lib/date";
 import { generateBookingCode, normalizeName } from "@/lib/utils";
 import { notifyBookingCreated, notifyBookingEmail } from "@/lib/notifications";
 import { createCustomerSession, getCustomerSession } from "@/lib/customer-auth";
-import { getSettings } from "@/lib/settings";
+import { DEFAULT_SETTINGS, getSettings } from "@/lib/settings";
 import { isZarinpalConfigured, requestPayment } from "@/lib/zarinpal";
 
 /** مهلت پرداخت بیعانه؛ در این مدت نوبت برای کس دیگری قابل رزرو نیست */
@@ -223,15 +223,24 @@ export async function createBooking(formData: FormData): Promise<BookingResult> 
       return { ok: true, redirectTo: payment.redirectUrl };
     }
 
-    // بدون بیعانه: نوبت مستقیم ثبت و پیامک ارسال می‌شود
     const customerName = `${customer.firstName} ${customer.lastName}`;
-    await notifyBookingCreated({
-      phone: customer.phone,
-      customerName,
-      serviceTitle: service.title,
-      startsAt,
-      code: appointment.code,
-    }).catch(() => undefined);
+
+    // وقتی درگاه پرداخت وصل نیست، رزرو آنلاین هنوز قطعی نیست: مشتری
+    // باید بیعانه را واریز کند و منشی تأیید کند. پیامکِ «ثبت شد» در
+    // آن لحظه این توهم را می‌سازد که کار تمام است — و بعد مشتری سر
+    // وقت می‌آید بی‌آنکه واریزی کرده باشد.
+    const settingsNow = await getSettings();
+    const smsOnCreate =
+      (settingsNow.bookingSmsOnCreate ?? DEFAULT_SETTINGS.bookingSmsOnCreate) === "1";
+    if (smsOnCreate) {
+      await notifyBookingCreated({
+        phone: customer.phone,
+        customerName,
+        serviceTitle: service.title,
+        startsAt,
+        code: appointment.code,
+      }).catch(() => undefined);
+    }
 
     if (customer.email) {
       await notifyBookingEmail({

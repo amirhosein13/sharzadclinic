@@ -174,12 +174,15 @@ export async function notifyBookingConfirmed(options: {
   customerName: string;
   serviceTitle: string;
   startsAt: Date;
+  /** کد پیگیری — وقتی پیامکِ «ثبت شد» نمی‌رود، تنها جای رسیدنش همین است */
+  code?: string;
 }): Promise<NotifyResult> {
   const settings = await getSettings();
   const message =
     `${options.customerName} عزیز، نوبت شما تأیید شد.\n` +
     `${options.serviceTitle}\n` +
     `${formatJalaliDateTime(options.startsAt)}\n` +
+    (options.code ? `کد پیگیری: ${options.code}\n` : "") +
     `${settings.clinicName}`;
 
   return sendSms({ to: options.phone, template: "booking_confirmed", message });

@@ -72,6 +72,18 @@ export default async function BookingPage({
           initialServiceSlug={service}
           customer={customer}
           referralEnabled={settings.referralEnabled === "1"}
+          payment={
+            // فقط وقتی درگاه وصل نیست معنی دارد؛ اگر وصل باشد مشتری
+            // همان‌جا پرداخت می‌کند و واریز دستی لازم نیست
+            !gatewayReady && settings.depositCardNumber
+              ? {
+                  cardNumber: settings.depositCardNumber,
+                  cardHolder: settings.depositCardHolder ?? "",
+                  phone: settings.mobile || settings.phone || "",
+                  whatsapp: settings.whatsapp ?? "",
+                }
+              : null
+          }
           closedNote={closedNote}
           closures={closures.map((c) => ({ message: c.message }))}
           services={services.map((s) => ({

@@ -76,6 +76,7 @@ export function BookingWizard({
   referralEnabled = false,
   closedNote,
   closures = [],
+  payment,
 }: {
   services: WizardService[];
   staff: WizardStaff[];
@@ -88,6 +89,11 @@ export function BookingWizard({
   closedNote?: string | null;
   /** تعطیلی‌های پیش‌رو، تا مشتری بداند چرا وقت خالی نیست */
   closures?: { message: string }[];
+  /**
+   * اطلاعات واریز بیعانه. وقتی درگاه پرداخت وصل نیست، این تنها راهی
+   * است که مشتری می‌فهمد بعد از رزرو باید چه کند.
+   */
+  payment?: { cardNumber: string; cardHolder: string; phone: string; whatsapp: string } | null;
 }) {
   const initial = services.find((s) => s.slug === initialServiceSlug) ?? null;
 
@@ -172,7 +178,9 @@ export function BookingWizard({
   }
 
   if (done) {
-    return <SuccessCard code={done.code} summary={done.summary} loggedIn={done.loggedIn} />;
+    return (
+      <SuccessCard code={done.code} summary={done.summary} loggedIn={done.loggedIn} payment={payment} />
+    );
   }
 
   return (
@@ -677,22 +685,29 @@ function SuccessCard({
   code,
   summary,
   loggedIn,
+  payment,
 }: {
   code: string;
   summary: string;
   loggedIn: boolean;
+  payment?: { cardNumber: string; cardHolder: string; phone: string; whatsapp: string } | null;
 }) {
+  const needsTransfer = !!payment?.cardNumber;
   return (
     <div className="mx-auto max-w-xl rounded-[2rem] border border-[color:var(--line)] bg-[color:var(--bg-elevated)] p-10 text-center shadow-lift">
       <div className="mx-auto grid size-20 place-items-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300">
         <CircleCheck className="size-11" />
       </div>
 
-      <h2 className="mt-7 text-2xl font-extrabold">نوبت شما ثبت شد 🎉</h2>
+      <h2 className="mt-7 text-2xl font-extrabold">
+        {needsTransfer ? "وقت شما نگه داشته شد" : "نوبت شما ثبت شد 🎉"}
+      </h2>
       <p className="mt-3 text-sm leading-8 text-[color:var(--fg-muted)]">
         {summary}
         <br />
-        همکاران ما به‌زودی برای تأیید نهایی با شما تماس می‌گیرند.
+        {needsTransfer
+          ? "این وقت هنوز قطعی نیست. بعد از واریز بیعانه و تأیید ما، پیامک تأیید برایتان می‌آید."
+          : "همکاران ما به‌زودی برای تأیید نهایی با شما تماس می‌گیرند."}
       </p>
 
       <div className="mt-8 rounded-3xl border border-dashed border-rose-300 bg-rose-50/50 p-6 dark:border-rose-300/25 dark:bg-rose-500/5">
@@ -718,6 +733,65 @@ function SuccessCard({
       <Badge tone="amber" className="mt-6">
         این کد را یادداشت کنید — برای پیگیری لازم است
       </Badge>
+
+      {needsTransfer && (
+        <div className="mt-8 rounded-3xl border border-amber-300/70 bg-amber-50/60 p-6 text-right dark:border-amber-400/25 dark:bg-amber-500/5">
+          <p className="text-sm font-bold">برای قطعی‌شدن نوبت</p>
+          <ol className="mt-3 space-y-2.5 text-sm leading-7 text-[color:var(--fg-muted)]">
+            <li>۱. مبلغ بیعانه را به کارت زیر واریز کنید.</li>
+            <li>۲. تصویر رسید را همراه کد پیگیری برای ما بفرستید.</li>
+            <li>۳. بعد از تأیید، پیامک «نوبت شما تأیید شد» برایتان می‌آید.</li>
+          </ol>
+
+          <div className="mt-4 rounded-2xl bg-[color:var(--bg-elevated)] p-4">
+            <p className="select-all text-lg font-extrabold tracking-widest" dir="ltr">
+              {payment!.cardNumber}
+            </p>
+            {payment!.cardHolder && (
+              <p className="mt-1 text-xs text-[color:var(--fg-muted)]">
+                به نام {payment!.cardHolder}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(payment!.cardNumber).then(
+                  () => toast.success("شماره کارت کپی شد"),
+                  () => toast.error("کپی نشد — دستی یادداشت کنید"),
+                );
+              }}
+              className="mx-auto mt-3 flex items-center gap-1.5 text-xs font-medium text-rose-600 hover:underline dark:text-rose-300"
+            >
+              <Copy className="size-3.5" />
+              کپی شماره کارت
+            </button>
+          </div>
+
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+            {payment!.whatsapp && (
+              <a
+                href={`https://wa.me/${payment!.whatsapp}?text=${encodeURIComponent(
+                  `سلام، رسید بیعانه‌ی نوبت با کد ${code} را می‌فرستم.`,
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 rounded-2xl bg-emerald-500 px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-emerald-600"
+              >
+                ارسال رسید در واتساپ
+              </a>
+            )}
+            {payment!.phone && (
+              <a
+                href={`tel:${payment!.phone}`}
+                dir="ltr"
+                className="flex-1 rounded-2xl border border-[color:var(--line)] px-4 py-3 text-sm font-medium transition-colors hover:bg-[color:var(--bg-sunken)]"
+              >
+                {payment!.phone}
+              </a>
+            )}
+          </div>
+        </div>
+      )}
 
       {loggedIn && (
         <p className="mt-6 rounded-2xl bg-[color:var(--bg-sunken)] p-4 text-xs leading-7 text-[color:var(--fg-muted)]">
