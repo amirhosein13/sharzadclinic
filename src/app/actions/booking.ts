@@ -118,6 +118,51 @@ export async function createBooking(formData: FormData): Promise<BookingResult> 
       );
     }
 
+    // ── تأیید رضایت‌نامه، همان لحظه‌ی رزرو ──────────────────
+    //
+    // تیکی که مشتری در فرم زد، اینجا به‌عنوان امضا ثبت می‌شود.
+    // signedOnline نگه داشته می‌شود چون سندِ تیکِ آنلاین با امضای
+    // حضوری یکی نیست و در صورت اختلاف باید قابل تفکیک باشد.
+    //
+    // متنِ همان لحظه ذخیره می‌شود (bodySnapshot)، تا ویرایش بعدیِ
+    // قالب، سندِ امضاشده را عوض نکند.
+    const consentTemplates = await prisma.consentTemplate.findMany({
+      where: { isActive: true, services: { some: { serviceId: service.id } } },
+      select: { id: true, body: true },
+    });
+
+    // تیکِ مرورگر تنها کافی نیست: هر کسی می‌تواند فرم را بدون آن
+    // بفرستد. و چون این تیک را به‌عنوان *امضا* ثبت می‌کنیم، ثبتِ
+    // امضا بدون اینکه کسی چیزی تأیید کرده باشد بدتر از نبودنش است.
+    if (consentTemplates.length > 0 && formData.get("consentAccepted") !== "1") {
+      return {
+        ok: false,
+        message: "برای این خدمت باید رضایت‌نامه را بخوانید و تأیید کنید.",
+      };
+    }
+    if (consentTemplates.length > 0) {
+      const already = await prisma.consentSignature.findMany({
+        where: { customerId: customer.id, templateId: { in: consentTemplates.map((t) => t.id) } },
+        select: { templateId: true },
+      });
+      const signed = new Set(already.map((a) => a.templateId));
+      const fresh = consentTemplates.filter((t) => !signed.has(t.id));
+      if (fresh.length > 0) {
+        // خطایش نباید جلوی ثبت نوبت را بگیرد
+        await prisma.consentSignature
+          .createMany({
+            data: fresh.map((t) => ({
+              templateId: t.id,
+              customerId: customer.id,
+              fullName: `${customer.firstName} ${customer.lastName}`,
+              bodySnapshot: t.body,
+              signedOnline: true,
+            })),
+          })
+          .catch(() => undefined);
+      }
+    }
+
     // ── سقف نوبت در یک روز ──────────────────────────────────
     //
     // بدون این، یک نفر می‌تواند تقویم یک روز را پر کند و وقت‌ها را از

@@ -33,12 +33,20 @@ export type WizardService = {
   /**
    * رضایت‌نامه‌هایی که این خدمت لازم دارد.
    *
-   * اینجا فقط *نشان داده* می‌شوند تا مشتری قبل از رزرو بداند چه چیزی
-   * را می‌پذیرد. امضای رسمی همچنان حضوری و در کلینیک گرفته می‌شود —
-   * اگر تیکِ آنلاین را به‌جای امضا می‌نشاندیم، یادآوریِ منشی در
-   * «برنامه‌ی روز» خاموش می‌شد و سند حقوقی هیچ‌وقت امضا نمی‌شد.
+   * تیکی که مشتری اینجا می‌زند به‌عنوان امضا ثبت می‌شود، با پرچم
+   * signedOnline تا از امضای حضوری قابل تفکیک بماند.
    */
   consents?: { id: string; title: string; body: string }[];
+};
+
+/** اطلاعات واریز و راه‌های فرستادن فیش — همه از تنظیمات پنل می‌آیند */
+export type PaymentInfo = {
+  cardNumber: string;
+  cardHolder: string;
+  phone: string;
+  whatsapp: string;
+  telegram: string;
+  bale: string;
 };
 
 export type WizardCustomer = {
@@ -103,7 +111,7 @@ export function BookingWizard({
    * اطلاعات واریز بیعانه. وقتی درگاه پرداخت وصل نیست، این تنها راهی
    * است که مشتری می‌فهمد بعد از رزرو باید چه کند.
    */
-  payment?: { cardNumber: string; cardHolder: string; phone: string; whatsapp: string } | null;
+  payment?: PaymentInfo | null;
 }) {
   const initial = services.find((s) => s.slug === initialServiceSlug) ?? null;
 
@@ -523,7 +531,7 @@ export function BookingWizard({
                 <div className="rounded-3xl border border-[color:var(--line)] bg-[color:var(--bg-sunken)] p-5">
                   <p className="flex items-center gap-2 text-sm font-semibold">
                     <FileSignature className="size-4 text-rose-500" />
-                    پیش از این خدمت، این را بخوانید
+                    رضایت‌نامه‌ی این خدمت
                   </p>
                   {service.consents!.map((c) => (
                     <details key={c.id} className="mt-3 rounded-2xl bg-[color:var(--bg-elevated)] p-4">
@@ -536,12 +544,14 @@ export function BookingWizard({
                   <label className="mt-4 flex cursor-pointer items-start gap-2.5 text-xs leading-6">
                     <input
                       type="checkbox"
+                      name="consentAccepted"
+                      value="1"
                       required
                       className="mt-0.5 size-4 shrink-0 accent-rose-500"
                     />
                     <span>
-                      خواندم و می‌پذیرم. می‌دانم که فرم رسمی را روز مراجعه در کلینیک امضا
-                      می‌کنم.
+                      <b>رضایت‌نامه را خواندم و تأیید می‌کنم.</b> این تأیید به‌عنوان امضای
+                      من ثبت می‌شود.
                     </span>
                   </label>
                 </div>
@@ -728,9 +738,11 @@ function SuccessCard({
   code: string;
   summary: string;
   loggedIn: boolean;
-  payment?: { cardNumber: string; cardHolder: string; phone: string; whatsapp: string } | null;
+  payment?: PaymentInfo | null;
 }) {
   const needsTransfer = !!payment?.cardNumber;
+  // متن آماده برای واتساپ؛ تلگرام و بله لینکِ متنِ از پیش‌نوشته ندارند
+  const receiptText = encodeURIComponent(`سلام، فیش بیعانه‌ی نوبت با کد ${code} را می‌فرستم.`);
   return (
     <div className="mx-auto max-w-xl rounded-[2rem] border border-[color:var(--line)] bg-[color:var(--bg-elevated)] p-10 text-center shadow-lift">
       <div className="mx-auto grid size-20 place-items-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300">
@@ -805,29 +817,53 @@ function SuccessCard({
             </button>
           </div>
 
-          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+          <p className="mt-5 text-xs font-medium">فیش را از یکی از این راه‌ها بفرستید:</p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-3">
             {payment!.whatsapp && (
               <a
-                href={`https://wa.me/${payment!.whatsapp}?text=${encodeURIComponent(
-                  `سلام، رسید بیعانه‌ی نوبت با کد ${code} را می‌فرستم.`,
-                )}`}
+                href={`https://wa.me/${payment!.whatsapp}?text=${receiptText}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex-1 rounded-2xl bg-emerald-500 px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-emerald-600"
+                className="rounded-2xl bg-emerald-500 px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-emerald-600"
               >
-                ارسال رسید در واتساپ
+                واتساپ
               </a>
             )}
-            {payment!.phone && (
+            {payment!.telegram && (
               <a
-                href={`tel:${payment!.phone}`}
-                dir="ltr"
-                className="flex-1 rounded-2xl border border-[color:var(--line)] px-4 py-3 text-sm font-medium transition-colors hover:bg-[color:var(--bg-sunken)]"
+                href={`https://t.me/${payment!.telegram}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-2xl bg-sky-500 px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-sky-600"
               >
-                {payment!.phone}
+                تلگرام
+              </a>
+            )}
+            {payment!.bale && (
+              <a
+                href={`https://ble.ir/${payment!.bale}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-2xl bg-violet-500 px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-violet-600"
+              >
+                بله
               </a>
             )}
           </div>
+
+          {payment!.phone && (
+            <a
+              href={`tel:${payment!.phone}`}
+              dir="ltr"
+              className="mt-2 block rounded-2xl border border-[color:var(--line)] px-4 py-3 text-center text-sm font-medium transition-colors hover:bg-[color:var(--bg-sunken)]"
+            >
+              {payment!.phone}
+            </a>
+          )}
+
+          <p className="mt-3 text-[11px] leading-6 text-[color:var(--fg-subtle)]">
+            کد پیگیری <b>{code}</b> را همراه فیش بفرستید تا سریع‌تر پیدایش کنیم.
+          </p>
         </div>
       )}
 

@@ -97,6 +97,8 @@ export default async function BookingPage({
                   cardHolder: settings.depositCardHolder ?? "",
                   phone: settings.mobile || settings.phone || "",
                   whatsapp: settings.whatsapp ?? "",
+                  telegram: settings.receiptTelegram ?? "",
+                  bale: settings.receiptBale ?? "",
                 }
               : null
           }

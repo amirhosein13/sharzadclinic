@@ -960,6 +960,9 @@ model ConsentSignature {
   bodySnapshot      String
   /// در همین امضا، اجازه‌ی انتشار عکس هم داده شد؟ سند این موافقت است.
   allowPhotoPublish Boolean @default(false)
+  /// آنلاین و هنگام رزرو تأیید شده (تیک در سایت)، نه با امضای حضوری.
+  /// نگه داشته می‌شود چون سند این دو یکی نیست و باید قابل تفکیک باشد.
+  signedOnline      Boolean @default(false)
 
   signedAt  DateTime @default(now())
   createdAt DateTime @default(now())

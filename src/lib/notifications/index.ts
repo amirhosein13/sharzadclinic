@@ -158,11 +158,21 @@ export async function notifyBookingCreated(options: {
   code: string;
 }): Promise<NotifyResult> {
   const settings = await getSettings();
+  const clinicPhone = settings.mobile || settings.phone || "";
+
+  // این پیامک عمداً *نمی‌گوید* «ثبت شد» و تمام. تا وقتی درگاه پرداخت
+  // وصل نیست، نوبت فقط بعد از واریز بیعانه و تأیید منشی قطعی می‌شود؛
+  // جمله‌ی مبهم یعنی مشتری سر وقت می‌آید بی‌آنکه واریزی کرده باشد.
+  //
+  // خط آخر هم برای حالتی است که واریز کرده ولی تأیید نیامده — بدون
+  // آن، تنها کارِ ممکن برای مشتری انتظار است.
   const message =
-    `${options.customerName} عزیز، نوبت شما ثبت شد.\n` +
+    `${options.customerName} عزیز، درخواست نوبت شما ثبت شد و «در انتظار تأیید» است.\n` +
     `${options.serviceTitle}\n` +
     `${formatJalaliDateTime(options.startsAt)}\n` +
     `کد پیگیری: ${options.code}\n` +
+    `⚠️ این نوبت هنوز قطعی نیست. پس از واریز بیعانه و تأیید ما، پیامک تأیید برایتان می‌آید.\n` +
+    (clinicPhone ? `اگر واریز کرده‌اید و تأیید نیامد: ${clinicPhone}\n` : "") +
     `${settings.clinicName}`;
 
   return sendSms({ to: options.phone, template: "booking_created", message });

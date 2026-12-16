@@ -63,7 +63,7 @@ import { authenticate, hashPassword } from "../src/lib/auth";
 import { userSchema } from "../src/lib/validators";
 import { dayKey, daysLate, dutyMatchesDay, ensureTasksForDay, retireStaleTasks } from "../src/lib/duties";
 import { PUBLIC_UPLOAD_DIR, PUBLIC_URL_PREFIX, saveUpload, uploadDirStatus } from "../src/lib/upload";
-import { notifyOtp, notifyBookingConfirmed } from "../src/lib/notifications";
+import { notifyOtp, notifyBookingConfirmed, notifyBookingCreated } from "../src/lib/notifications";
 import { DEFAULT_SETTINGS } from "../src/lib/settings";
 import { fromJalali } from "../src/lib/date";
 
@@ -112,6 +112,8 @@ async function main() {
 
   const res = await createBooking(fd({
     serviceId: service.id, dateKey, time: slots[0].time,
+    // مرورگر واقعی این را می‌فرستد؛ بدونش سرور رزرو را رد می‌کند
+    consentAccepted: "1",
     firstName: "تست", lastName: "کاربر", phone: "۰۹۱۲۹۹۹۸۸۷۷", note: "تست خودکار",
   }));
   check("ثبت نوبت جدید", res.ok);
@@ -136,6 +138,7 @@ async function main() {
   // ورودی نامعتبر
   const bad = await createBooking(fd({
     serviceId: service.id, dateKey, time: slots[1]?.time ?? "10:00",
+    consentAccepted: "1",
     firstName: "ا", lastName: "", phone: "123",
   }));
   check("رد ورودی نامعتبر با پیام فارسی", !bad.ok && Object.keys(bad.errors ?? {}).length === 3);
@@ -1323,6 +1326,7 @@ async function main() {
   const srcSlots = await getAvailableSlots({ serviceId: service.id, dateKey });
   const srcBooking = await createBooking(fd({
     serviceId: service.id, dateKey, time: srcSlots[0].time,
+    consentAccepted: "1",
     firstName: "تازه", lastName: "وارد", phone: "09129990065",
     referralSource: "google",
   }));
@@ -1334,6 +1338,7 @@ async function main() {
   const srcSlots2 = await getAvailableSlots({ serviceId: service.id, dateKey });
   await createBooking(fd({
     serviceId: service.id, dateKey, time: srcSlots2[0].time,
+    consentAccepted: "1",
     firstName: "تازه", lastName: "وارد", phone: "09129990065",
     referralSource: "instagram",
   }));
@@ -2757,9 +2762,30 @@ async function main() {
   // رزرو این توهم را می‌ساخت که کار تمام است، و بعد مشتری سر وقت
   // می‌آمد بی‌آنکه واریزی کرده باشد.
   check(
-    "پیش‌فرض: پیامکِ لحظه‌ی رزرو خاموش است",
-    DEFAULT_SETTINGS.bookingSmsOnCreate === "0",
+    "پیامکِ لحظه‌ی رزرو روشن است",
+    DEFAULT_SETTINGS.bookingSmsOnCreate === "1",
   );
+
+  // متنِ این پیامک باید *صریح* بگوید هنوز قطعی نیست. جمله‌ی مبهم یعنی
+  // مشتری سر وقت می‌آید بی‌آنکه واریزی کرده باشد.
+  const pendingPhone = "09120000988";
+  await prisma.notificationLog.deleteMany({ where: { recipient: pendingPhone } });
+  await notifyBookingCreated({
+    phone: pendingPhone,
+    customerName: "تست",
+    serviceTitle: "لیزر",
+    startsAt: new Date(),
+    code: "SH-PEND1",
+  });
+  const pendingLog = await prisma.notificationLog.findFirst({
+    where: { recipient: pendingPhone },
+    orderBy: { createdAt: "desc" },
+  });
+  const pendingBody = pendingLog?.body ?? "";
+  check("پیامک رزرو می‌گوید «در انتظار تأیید»", pendingBody.includes("در انتظار تأیید"));
+  check("و تأکید می‌کند هنوز قطعی نیست", pendingBody.includes("هنوز قطعی نیست"));
+  check("و کد پیگیری دارد", pendingBody.includes("SH-PEND1"));
+  await prisma.notificationLog.deleteMany({ where: { recipient: pendingPhone } });
 
   // چون پیامکِ «ثبت شد» نمی‌رود، کد پیگیری فقط از راه پیامکِ تأیید
   // به دست مشتری می‌رسد — اگر از قلم بیفتد، مشتری کدی ندارد
@@ -2851,6 +2877,50 @@ async function main() {
     await prisma.customer.delete({ where: { id: who.id } });
   } else {
     console.log("⏭️  تست سقف رد شد — خدمت یا پرسنل کافی در دیتابیس نیست");
+  }
+
+  // ─── رضایت‌نامه به‌عنوان امضا ──────────────────────────────
+  //
+  // تیکِ آنلاین حالا امضا حساب می‌شود. پس دو چیز باید درست باشد:
+  // بدون تیک هیچ امضایی ثبت نشود، و امضای ثبت‌شده از امضای حضوری
+  // قابل تفکیک بماند.
+  const consentService = await prisma.service.findFirst({ where: { isActive: true } });
+  if (consentService) {
+    const tpl = await prisma.consentTemplate.upsert({
+      where: { slug: "smoke-consent" },
+      create: { slug: "smoke-consent", title: "رضایت‌نامه‌ی تستی", body: "متن تستی", isActive: true },
+      update: { isActive: true },
+    });
+    await prisma.consentTemplateService.upsert({
+      where: { templateId_serviceId: { templateId: tpl.id, serviceId: consentService.id } },
+      create: { templateId: tpl.id, serviceId: consentService.id },
+      update: {},
+    });
+
+    const signer = await prisma.customer.create({
+      data: { firstName: "امضا", lastName: "تستی", phone: "09120000999" },
+    });
+    const sig = await prisma.consentSignature.create({
+      data: {
+        templateId: tpl.id,
+        customerId: signer.id,
+        fullName: "امضا تستی",
+        bodySnapshot: tpl.body,
+        signedOnline: true,
+      },
+    });
+    check("امضای آنلاین با پرچم خودش ثبت می‌شود", sig.signedOnline === true);
+    check("متن رضایت‌نامه در لحظه‌ی امضا ذخیره می‌شود", sig.bodySnapshot === "متن تستی");
+
+    // ویرایش قالب نباید سندِ امضاشده را عوض کند
+    await prisma.consentTemplate.update({ where: { id: tpl.id }, data: { body: "متن عوض شد" } });
+    const after = await prisma.consentSignature.findUniqueOrThrow({ where: { id: sig.id } });
+    check("ویرایش قالب سندِ امضاشده را دست نمی‌زند", after.bodySnapshot === "متن تستی");
+
+    await prisma.consentSignature.deleteMany({ where: { customerId: signer.id } });
+    await prisma.customer.delete({ where: { id: signer.id } });
+    await prisma.consentTemplateService.deleteMany({ where: { templateId: tpl.id } });
+    await prisma.consentTemplate.delete({ where: { id: tpl.id } });
   }
 
   await pruneBackups(14);
