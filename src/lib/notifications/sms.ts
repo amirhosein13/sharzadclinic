@@ -586,6 +586,68 @@ export async function smsIrMessageStatus(messageIds: string[]): Promise<{
   return { rows, raw: raws.join("\n") };
 }
 
+export type SmsProviderStatus = {
+  /** مقدار خام SMS_PROVIDER */
+  provider: string;
+  /** نام خوانا برای نمایش */
+  label: string;
+  /** حالت کنسول: هیچ پیامکی واقعاً ارسال نمی‌شود */
+  isConsole: boolean;
+  /** سرویس انتخاب شده و کلیدهایش هم کامل است */
+  ready: boolean;
+  /** کلیدهایی که جا افتاده‌اند */
+  missing: string[];
+};
+
+/**
+ * «پیامک وصل است یا نه» — یک جا، برای همه.
+ *
+ * این منطق قبلاً در چهار فایل تکرار شده بود و با اضافه‌شدن sms.ir سه
+ * تایشان عقب ماندند: پنل می‌گفت «روی شبیه‌سازی است، SMS_PROVIDER را
+ * روی kavenegar بگذار» در حالی که پیامک واقعاً کار می‌کرد. هر سرویس
+ * تازه‌ای همین را دوباره می‌ساخت، پس یک‌جا شد.
+ *
+ * عمداً فقط *تنظیمات* را نگاه می‌کند. حالت قبلی از روی شمارشِ تاریخیِ
+ * لاگ تصمیم می‌گرفت، یعنی چند رکوردِ شبیه‌سازیِ ماه‌ها پیش هشدار را
+ * برای همیشه روشن نگه می‌داشت.
+ */
+export function smsProviderStatus(): SmsProviderStatus {
+  const provider = (process.env.SMS_PROVIDER ?? "console").toLowerCase();
+  const need = (vars: Record<string, string | undefined>) =>
+    Object.entries(vars)
+      .filter(([, v]) => !v)
+      .map(([k]) => k);
+
+  if (provider === "smsir" || provider === "sms.ir") {
+    const missing = need({
+      SMSIR_API_KEY: process.env.SMSIR_API_KEY,
+      SMSIR_LINE_NUMBER: process.env.SMSIR_LINE_NUMBER,
+    });
+    return { provider, label: "sms.ir", isConsole: false, ready: missing.length === 0, missing };
+  }
+
+  if (provider === "melipayamak" || provider === "meli") {
+    const missing = need({
+      MELIPAYAMAK_USERNAME: process.env.MELIPAYAMAK_USERNAME,
+      MELIPAYAMAK_PASSWORD: process.env.MELIPAYAMAK_PASSWORD,
+    });
+    return { provider, label: "ملی پیامک", isConsole: false, ready: missing.length === 0, missing };
+  }
+
+  if (provider === "kavenegar") {
+    const missing = need({ KAVENEGAR_API_KEY: process.env.KAVENEGAR_API_KEY });
+    return { provider, label: "کاوه‌نگار", isConsole: false, ready: missing.length === 0, missing };
+  }
+
+  return {
+    provider,
+    label: "شبیه‌سازی (کنسول)",
+    isConsole: true,
+    ready: false,
+    missing: ["SMS_PROVIDER"],
+  };
+}
+
 // ─── انتخاب درایور بر اساس تنظیمات ─────────────────────────────
 
 let cached: SmsDriver | null = null;

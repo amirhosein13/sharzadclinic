@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "./prisma";
+import { smsProviderStatus } from "./notifications/sms";
 import { getSettings, DEFAULT_SETTINGS } from "./settings";
 import { listBackups } from "./backup";
 
@@ -55,11 +56,7 @@ export async function getSetupStatus(): Promise<SetupStatus> {
     prisma.user.count({ where: { isActive: true, phone: { not: null } } }),
   ]);
 
-  const smsProvider = (process.env.SMS_PROVIDER ?? "console").toLowerCase();
-  const smsReady =
-    (smsProvider === "melipayamak" || smsProvider === "meli"
-      ? !!process.env.MELIPAYAMAK_USERNAME && !!process.env.MELIPAYAMAK_PASSWORD
-      : smsProvider === "kavenegar" && !!process.env.KAVENEGAR_API_KEY);
+  const smsReady = smsProviderStatus().ready;
 
   const steps: SetupStep[] = [
     {

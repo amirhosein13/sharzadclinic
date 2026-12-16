@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { timeAgoFa } from "@/lib/date";
 import { toFa } from "@/lib/utils";
 import { TableScroll } from "@/components/admin/table-scroll";
+import { smsProviderStatus } from "@/lib/notifications/sms";
 
 export const dynamic = "force-dynamic";
 
@@ -34,12 +35,19 @@ export default async function NotificationsPage() {
 
   const countFor = (status: string) => counts.find((c) => c.status === status)?._count ?? 0;
   const simulated = countFor("skipped");
+  // هشدارها باید از روی *تنظیمات فعلی* باشند، نه شمارشِ تاریخیِ لاگ.
+  // قبلاً اگر ماه‌ها پیش در حالت کنسول پیامی ثبت شده بود، هشدار
+  // «روی شبیه‌سازی است» برای همیشه روشن می‌ماند — حتی وقتی پیامک
+  // واقعاً کار می‌کرد.
+  const sms = smsProviderStatus();
 
   return (
     <>
       <AdminPageHeader
         title="پیامک و ایمیل"
-        description="گزارش صد اطلاع‌رسانی اخیر. برای ارسال واقعی پیامک، مقادیر کاوه‌نگار را در فایل .env تنظیم کنید."
+        description={`گزارش صد اطلاع‌رسانی اخیر • سرویس پیامک: ${sms.label}${
+          sms.ready ? " (وصل است)" : sms.isConsole ? "" : " — تنظیماتش ناقص است"
+        }`}
       />
 
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
@@ -48,27 +56,28 @@ export default async function NotificationsPage() {
         <Stat icon={MessageSquare} label="شبیه‌سازی‌شده" value={simulated} tone="amber" />
       </div>
 
-      {process.env.NODE_ENV === "production" && (process.env.SMS_PROVIDER ?? "console") === "console" && (
+      {process.env.NODE_ENV === "production" && sms.isConsole && (
         <Card className="mb-6 border-red-300/60 bg-red-50/60 dark:border-red-400/25 dark:bg-red-500/5">
           <p className="flex items-start gap-3 text-sm leading-7">
             <TriangleAlert className="mt-0.5 size-5 shrink-0 text-red-600" />
             <span>
               <strong>سایت منتشر شده اما سرویس پیامک تنظیم نشده است.</strong> در این حالت مشتریان
               نمی‌توانند وارد حساب کاربری شوند و پیامک تأیید و یادآوری نوبت هم ارسال نمی‌شود.
-              برای رفع این مشکل مقادیر کاوه‌نگار را در فایل <code className="rounded bg-[color:var(--bg-sunken)] px-1.5 py-0.5 text-xs">.env</code> سرور وارد کنید.
+              در فایل <code className="rounded bg-[color:var(--bg-sunken)] px-1.5 py-0.5 text-xs">.env</code> سرور، 
+              <code className="rounded bg-[color:var(--bg-sunken)] px-1.5 py-0.5 text-xs">SMS_PROVIDER</code> را
+              روی سرویس خودت بگذار و کلیدهایش را وارد کن.
             </span>
           </p>
         </Card>
       )}
 
-      {simulated > 0 && (
+      {!sms.isConsole && !sms.ready && (
         <Card className="mb-6 border-amber-300/60 bg-amber-50/60 dark:border-amber-400/20 dark:bg-amber-500/5">
           <p className="text-sm leading-7">
-            ⚠️ سرویس پیامک روی حالت <strong>شبیه‌سازی</strong> است و پیام‌ها واقعاً ارسال نمی‌شوند.
-            برای فعال‌کردن ارسال واقعی، در فایل <code className="rounded bg-[color:var(--bg-sunken)] px-1.5 py-0.5 text-xs">.env</code>{" "}
-            مقدار <code className="rounded bg-[color:var(--bg-sunken)] px-1.5 py-0.5 text-xs">SMS_PROVIDER</code> را
-            روی <code className="rounded bg-[color:var(--bg-sunken)] px-1.5 py-0.5 text-xs">kavenegar</code> بگذارید و
-            کلید API را وارد کنید.
+            ⚠️ سرویس <strong>{sms.label}</strong> انتخاب شده ولی تنظیماتش ناقص است، پس پیامکی
+            ارسال نمی‌شود. این‌ها در فایل 
+            <code className="rounded bg-[color:var(--bg-sunken)] px-1.5 py-0.5 text-xs">.env</code> سرور خالی‌اند: 
+            <span dir="ltr">{sms.missing.join("، ")}</span>
           </p>
         </Card>
       )}

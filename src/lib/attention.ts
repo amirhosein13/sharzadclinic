@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "./prisma";
-import { getSettings } from "./settings";
+import { smsProviderStatus } from "./notifications/sms";
 import { lowStockCount } from "./inventory";
 import { listBackups } from "./backup";
 import { unclosedDays } from "./cash";
@@ -28,7 +28,6 @@ export type AttentionItem = {
  */
 export async function getAttentionItems(role: Role): Promise<AttentionItem[]> {
   const now = new Date();
-  const settings = await getSettings();
 
   const canAppointments = can(role, "appointments.all");
   const canMessages = can(role, "messages");
@@ -215,11 +214,7 @@ export async function getAttentionItems(role: Role): Promise<AttentionItem[]> {
   }
 
   // پیامک خاموش یعنی مشتری نمی‌تواند وارد شود — همیشه بالای فهرست
-  const smsProvider = (settings.smsProvider ?? process.env.SMS_PROVIDER ?? "console").toLowerCase();
-  const smsReady =
-    smsProvider === "melipayamak" || smsProvider === "meli"
-      ? !!process.env.MELIPAYAMAK_USERNAME && !!process.env.MELIPAYAMAK_PASSWORD
-      : smsProvider === "kavenegar" && !!process.env.KAVENEGAR_API_KEY;
+  const smsReady = smsProviderStatus().ready;
 
   if (canFinance && !smsReady) {
     items.unshift({

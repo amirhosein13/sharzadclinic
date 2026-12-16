@@ -57,7 +57,7 @@ import { buildCashDay, closeCashDay, recentCloses, unclosedDays } from "../src/l
 import { cleanAmount, cleanDate, cleanPhone, normalizeName } from "./legacy-clean";
 import { tidyRichText } from "../src/lib/rich-text";
 import { getSmsDriver, meliErrorMessage } from "../src/lib/notifications/sms";
-import { __smsIrDriverForTests, withSuffix } from "../src/lib/notifications/sms";
+import { __smsIrDriverForTests, smsProviderStatus, withSuffix } from "../src/lib/notifications/sms";
 import { issueOtp, registerVerifiedCustomer, verifyOtp } from "../src/lib/customer-auth";
 import { dayKey, daysLate, dutyMatchesDay, ensureTasksForDay, retireStaleTasks } from "../src/lib/duties";
 import { PUBLIC_UPLOAD_DIR, PUBLIC_URL_PREFIX, saveUpload, uploadDirStatus } from "../src/lib/upload";
@@ -2657,6 +2657,51 @@ async function main() {
 
   await prisma.otpCode.deleteMany({ where: { phone: newPhone } });
   await prisma.customer.deleteMany({ where: { phone: newPhone } });
+
+  // ─── «پیامک وصل است یا نه» ───────────────────────────────────
+  //
+  // این منطق در چهار فایل تکرار شده بود و با آمدن sms.ir سه تایشان
+  // عقب ماندند: پنل می‌گفت «روی شبیه‌سازی است، SMS_PROVIDER را روی
+  // kavenegar بگذار» در حالی که پیامک واقعاً کار می‌کرد. حالا یک‌جاست
+  // و این تست‌ها نگه می‌دارند که همان‌جا بماند.
+  const smsEnvKeys = [
+    "SMS_PROVIDER", "SMSIR_API_KEY", "SMSIR_LINE_NUMBER",
+    "MELIPAYAMAK_USERNAME", "MELIPAYAMAK_PASSWORD", "KAVENEGAR_API_KEY",
+  ];
+  const smsEnvBackup = Object.fromEntries(smsEnvKeys.map((k) => [k, process.env[k]]));
+  const setSmsEnv = (env: Record<string, string>) => {
+    for (const k of smsEnvKeys) delete process.env[k];
+    Object.assign(process.env, env);
+  };
+
+  setSmsEnv({});
+  check("بدون تنظیمات، حالت کنسول است", smsProviderStatus().isConsole);
+
+  setSmsEnv({ SMS_PROVIDER: "smsir", SMSIR_API_KEY: "k", SMSIR_LINE_NUMBER: "5000" });
+  const smsIrOk = smsProviderStatus();
+  check(
+    "sms.ir کامل = وصل، و اسمش درست گفته می‌شود",
+    smsIrOk.ready && !smsIrOk.isConsole && smsIrOk.label === "sms.ir",
+  );
+
+  setSmsEnv({ SMS_PROVIDER: "smsir", SMSIR_API_KEY: "k" });
+  const smsIrPartial = smsProviderStatus();
+  check(
+    "خطِ جاافتاده نام‌به‌نام گزارش می‌شود",
+    !smsIrPartial.ready && !smsIrPartial.isConsole &&
+      smsIrPartial.missing.includes("SMSIR_LINE_NUMBER"),
+  );
+
+  setSmsEnv({ SMS_PROVIDER: "melipayamak", MELIPAYAMAK_USERNAME: "u", MELIPAYAMAK_PASSWORD: "p" });
+  check("ملی پیامک هنوز شناخته می‌شود", smsProviderStatus().ready);
+
+  setSmsEnv({ SMS_PROVIDER: "kavenegar", KAVENEGAR_API_KEY: "k" });
+  check("کاوه‌نگار هنوز شناخته می‌شود", smsProviderStatus().ready);
+
+  for (const k of smsEnvKeys) {
+    if (smsEnvBackup[k] === undefined) delete process.env[k];
+    else process.env[k] = smsEnvBackup[k]!;
+  }
 
   await pruneBackups(14);
   const afterPrune = await listBackups();
