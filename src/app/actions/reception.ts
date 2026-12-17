@@ -7,6 +7,7 @@ import {
   customerSchema, fieldErrors, timeOffSchema, treatmentSchema, walkInSchema,
 } from "@/lib/validators";
 import { atTime, parseJalaliInput, parseYmdKey } from "@/lib/date";
+import { clashMessage, clashingAppointments } from "@/lib/appointment-clash";
 import { normalizeSource } from "@/lib/referral-sources";
 import { generateBookingCode, normalizeName } from "@/lib/utils";
 import { deletePrivateFile } from "@/lib/upload";
@@ -243,6 +244,7 @@ export async function createWalkIn(formData: FormData): Promise<FormResult> {
       time: text(formData.get("time")),
       status: text(formData.get("status")) || "CONFIRMED",
       adminNote: text(formData.get("adminNote")),
+      allowOverlap: formData.get("allowOverlap") === "on",
     });
     if (!parsed.success) return FAIL("ورودی‌ها را بررسی کنید.", fieldErrors(parsed.error));
 
@@ -253,20 +255,12 @@ export async function createWalkIn(formData: FormData): Promise<FormResult> {
 
     const staffId = nullable(v.staffId);
     if (staffId) {
-      const clash = await prisma.appointment.findFirst({
-        where: {
-          staffId,
-          status: { in: ["PENDING", "CONFIRMED"] },
-          startsAt: { lt: endsAt },
-          endsAt: { gt: startsAt },
-          OR: [{ holdExpiresAt: null }, { holdExpiresAt: { gt: new Date() } }],
-        },
-        include: { customer: { select: { firstName: true, lastName: true } } },
-      });
-      if (clash) {
-        return FAIL(
-          `این پرسنل در آن ساعت نوبت «${clash.customer.firstName} ${clash.customer.lastName}» را دارد.`
-        );
+      const clashes = await clashingAppointments({ staffId, startsAt, endsAt });
+
+      // تداخل ممنوع نیست — گاهی عمدی است (یک دکتر، یک ساعت، چند نفر
+      // برای کاری که هم‌زمان انجام می‌شود). فقط باید آگاهانه باشد.
+      if (clashes.length > 0 && !v.allowOverlap) {
+        return { ok: false, needsConfirm: true, confirmField: "allowOverlap", message: clashMessage(clashes) };
       }
     }
 

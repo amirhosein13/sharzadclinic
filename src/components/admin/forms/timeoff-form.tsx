@@ -2,6 +2,7 @@
 
 import { CalendarOff } from "lucide-react";
 import { CrudDialog } from "@/components/admin/crud-dialog";
+import { JalaliDateInput } from "@/components/admin/jalali-date-input";
 import { Field, Input, Select } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { saveTimeOff } from "@/app/actions/reception";
@@ -38,10 +39,10 @@ export function TimeOffForm({ staff }: { staff: { id: string; name: string }[] }
 
           <div className="grid gap-5 sm:grid-cols-2">
             <Field label="از تاریخ" required error={errors.fromDate}>
-              <Input name="fromDate" type="date" defaultValue={today} dir="ltr" />
+              <JalaliDateInput name="fromDate" defaultValue={today} required />
             </Field>
             <Field label="تا تاریخ" required error={errors.toDate}>
-              <Input name="toDate" type="date" defaultValue={today} dir="ltr" />
+              <JalaliDateInput name="toDate" defaultValue={today} required />
             </Field>
           </div>
 

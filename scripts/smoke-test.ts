@@ -7,6 +7,7 @@ import "../src/lib/timezone";
 import { PrismaClient } from "@prisma/client";
 import { getAvailableSlots } from "../src/lib/availability";
 import { createBooking, trackAppointment } from "../src/app/actions/booking";
+import { clashMessage, clashingAppointments } from "../src/lib/appointment-clash";
 import { atTime, parseYmdKey } from "../src/lib/date";
 import { summarizePackages, activePackages } from "../src/lib/packages";
 import { buildReport, resolveRange } from "../src/lib/reports";
@@ -2921,6 +2922,69 @@ async function main() {
     await prisma.customer.delete({ where: { id: signer.id } });
     await prisma.consentTemplateService.deleteMany({ where: { templateId: tpl.id } });
     await prisma.consentTemplate.delete({ where: { id: tpl.id } });
+  }
+
+  // ─── تداخل نوبت: هشدار، نه ممنوعیت ───────────────────────────
+  //
+  // گاهی عمدی است — یک دکتر، یک ساعت، چند نفر برای کاری که هم‌زمان
+  // انجام می‌شود. پس باید تداخل را *پیدا* کند و اسم‌ها را بگوید، نه
+  // اینکه جلویش را بگیرد. (خودِ اکشن بدون نشستِ کاربر اجرا نمی‌شود،
+  // پس منطقش جدا شده و همان تست می‌شود.)
+  const ovService = await prisma.service.findFirst({ where: { isActive: true } });
+  const ovStaff = await prisma.staff.findFirst({ where: { isActive: true } });
+  if (ovService && ovStaff) {
+    await prisma.appointment.deleteMany({ where: { source: "smoke-overlap" } });
+    await prisma.customer.deleteMany({ where: { phone: "09121119901" } });
+    const first = await prisma.customer.create({
+      data: { firstName: "اولی", lastName: "تستی", phone: "09121119901" },
+    });
+
+    const when = new Date(Date.now() + 9 * 86_400_000);
+    when.setHours(14, 0, 0, 0);
+    const until = new Date(when.getTime() + ovService.durationMinutes * 60_000);
+    const existing = await prisma.appointment.create({
+      data: {
+        code: `OVL${Date.now() % 100000}`,
+        customerId: first.id,
+        serviceId: ovService.id,
+        staffId: ovStaff.id,
+        startsAt: when,
+        endsAt: until,
+        status: "CONFIRMED",
+        source: "smoke-overlap",
+      },
+    });
+
+    const found = await clashingAppointments({ staffId: ovStaff.id, startsAt: when, endsAt: until });
+    check("تداخل پیدا می‌شود", found.length === 1);
+    check("پیام هشدار اسم و ساعت را می‌گوید", clashMessage(found).includes("اولی تستی"));
+
+    // نوبتی که دارد ویرایش می‌شود نباید با خودش تداخل بدهد
+    const selfOnly = await clashingAppointments({
+      staffId: ovStaff.id,
+      startsAt: when,
+      endsAt: until,
+      excludeId: existing.id,
+    });
+    check("نوبت با خودش تداخل حساب نمی‌شود", selfOnly.length === 0);
+
+    // لغوشده جای کسی را نمی‌گیرد
+    await prisma.appointment.update({ where: { id: existing.id }, data: { status: "CANCELLED" } });
+    const afterCancel = await clashingAppointments({ staffId: ovStaff.id, startsAt: when, endsAt: until });
+    check("نوبت لغوشده تداخل حساب نمی‌شود", afterCancel.length === 0);
+
+    // بازه‌ی جدا نباید تداخل بدهد
+    await prisma.appointment.update({ where: { id: existing.id }, data: { status: "CONFIRMED" } });
+    const later = new Date(until.getTime() + 60_000);
+    const noClash = await clashingAppointments({
+      staffId: ovStaff.id,
+      startsAt: later,
+      endsAt: new Date(later.getTime() + 600_000),
+    });
+    check("ساعتِ جدا تداخل ندارد", noClash.length === 0);
+
+    await prisma.appointment.deleteMany({ where: { customerId: first.id } });
+    await prisma.customer.delete({ where: { id: first.id } });
   }
 
   await pruneBackups(14);

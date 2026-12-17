@@ -272,6 +272,14 @@ export const walkInSchema = z.object({
   time: z.string().regex(/^\d{2}:\d{2}$/, "ساعت را وارد کنید"),
   status: z.enum(["PENDING", "CONFIRMED", "DONE"]).optional(),
   adminNote: z.string().trim().max(1000).optional(),
+  /**
+   * منشی هشدارِ «این ساعت پر است» را دیده و باز هم می‌خواهد ثبت کند.
+   *
+   * گاهی عمدی است: یک دکتر، یک ساعت، چند نفر برای کاری که هم‌زمان
+   * انجام می‌شود. پس تداخل را «ممنوع» نمی‌کنیم، فقط مطمئن می‌شویم
+   * که آگاهانه است.
+   */
+  allowOverlap: z.coerce.boolean().optional(),
 });
 
 export const timeOffSchema = z.object({

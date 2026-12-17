@@ -48,7 +48,21 @@ export function CrudDialog({
         <form
           action={(formData) =>
             startTransition(async () => {
-              const result = await action(formData);
+              let result = await action(formData);
+
+              // کارهایی که ممنوع نیستند ولی باید آگاهانه باشند (مثل
+              // ثبت چند نوبت در یک ساعت برای یک پرسنل): پیام را
+              // می‌پرسیم و با تأیید، همان درخواست را دوباره
+              // می‌فرستیم.
+              if (!result.ok && result.needsConfirm && result.confirmField) {
+                if (window.confirm(result.message)) {
+                  formData.set(result.confirmField, "on");
+                  result = await action(formData);
+                } else {
+                  return;
+                }
+              }
+
               if (result.ok) {
                 toast.success(result.message);
                 close();

@@ -2,6 +2,7 @@
 
 import { CalendarPlus } from "lucide-react";
 import { CrudDialog } from "@/components/admin/crud-dialog";
+import { JalaliDateInput } from "@/components/admin/jalali-date-input";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { createWalkIn } from "@/app/actions/reception";
@@ -71,8 +72,8 @@ export function WalkInForm({
           </Field>
 
           <div className="grid gap-5 sm:grid-cols-2">
-            <Field label="تاریخ" required error={errors.dateKey} hint="میلادی — تقویم مرورگر">
-              <Input name="dateKey" type="date" defaultValue={today} dir="ltr" />
+            <Field label="تاریخ" required error={errors.dateKey} hint="شمسی">
+              <JalaliDateInput name="dateKey" defaultValue={today} required />
             </Field>
             <Field label="ساعت" required error={errors.time}>
               <Input name="time" type="time" defaultValue="10:00" dir="ltr" />

@@ -14,6 +14,13 @@ export type FormResult = {
   ok: boolean;
   message: string;
   errors?: Record<string, string>;
+  /**
+   * کار ممنوع نیست، فقط تأیید می‌خواهد. فرم پیام را می‌پرسد و اگر
+   * کاربر قبول کرد، همان درخواست را با فیلد تأیید دوباره می‌فرستد.
+   */
+  needsConfirm?: boolean;
+  /** نام فیلدی که باید «on» شود تا تأیید ثبت گردد */
+  confirmField?: string;
 };
 
 const OK = (message: string): FormResult => ({ ok: true, message });
